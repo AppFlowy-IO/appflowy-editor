@@ -21,6 +21,9 @@ dependencies:
   flutter_svg: "^2.0.6"
   html: ^0.15.5
   http: "^1.2.0"
+  # Pinned to avoid resolving image 4.11.0, which calls `ZLibDecoder.decodeLazy`
+  # (an archive >=4.1.0 API) while `pdf` caps archive below 4.1.0.
+  image: ">=4.10.0 <4.11.0"
   intl: "^0.20.2"
   keyboard_height_plugin: "^0.1.5"
   logging: "^1.2.0"
