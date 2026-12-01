@@ -1,3 +1,7 @@
+## Unreleased
+
+* fix: keep the editor's input method active in the slash menu and update search results during composition and after commit.
+
 ## 6.1.0
 * fix: unable to input text on windows desktop by @imaachman in https://github.com/AppFlowy-IO/appflowy-editor/pull/1126
 * feat: open html decoder for custom parser by @richardshiue in https://github.com/AppFlowy-IO/appflowy-editor/pull/1145

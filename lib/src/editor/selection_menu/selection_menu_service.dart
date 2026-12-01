@@ -149,7 +149,7 @@ class SelectionMenu extends SelectionMenuService {
 
     Overlay.of(context, rootOverlay: true).insert(_selectionMenuEntry!);
 
-    editorState.service.keyboardService?.disable(showCursor: true);
+    editorState.service.keyboardService?.enable();
     editorState.service.scrollService?.disable();
     selectionService.currentSelection.addListener(_onSelectionChange);
   }
@@ -165,6 +165,12 @@ class SelectionMenu extends SelectionMenuService {
   }
 
   void _onSelectionChange() {
+    final keyboardService = editorState.service.keyboardService;
+    if (keyboardService is KeyboardServiceWidgetState &&
+        keyboardService.textInputService.isApplyingSelectionMenuInput) {
+      return;
+    }
+
     // workaround: SelectionService has been released after hot reload.
     final isSelectionDisposed =
         editorState.service.selectionServiceKey.currentState == null;
