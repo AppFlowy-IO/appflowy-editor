@@ -42,7 +42,8 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     implements AppFlowyKeyboardService {
   late final SelectionGestureInterceptor interceptor;
   late final EditorState editorState = context.read<EditorState>();
-  late final TextInputService textInputService;
+  late final NonDeltaTextInputService textInputService;
+  KeyEventResult Function(KeyEvent)? selectionMenuKeyHandler;
   late final FocusNode focusNode;
 
   final List<AppFlowyKeyboardServiceInterceptor> interceptors = [];
@@ -173,6 +174,11 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
   /// handle hardware keyboard
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    final menuHandler = selectionMenuKeyHandler;
+    if (menuHandler != null) {
+      return menuHandler(event);
+    }
+
     if (!enableKeyboardShortcuts) {
       return KeyEventResult.ignored;
     }
@@ -370,6 +376,11 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     }
   }
 
+  List<CharacterShortcutEvent> get _characterShortcutEvents =>
+      textInputService.selectionMenuInputObserver == null
+          ? widget.characterShortcutEvents
+          : const [];
+
   NonDeltaTextInputService buildTextInputService() {
     return NonDeltaTextInputService(
       onInsert: (insertion) async {
@@ -377,7 +388,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           final result = await interceptor.interceptInsert(
             insertion,
             editorState,
-            widget.characterShortcutEvents,
+            _characterShortcutEvents,
           );
           if (result) {
             AppFlowyEditorLog.input.info(
@@ -391,7 +402,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
         await onInsert(
           insertion,
           editorState,
-          widget.characterShortcutEvents,
+          _characterShortcutEvents,
         );
 
         return true;
@@ -423,7 +434,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           final result = await interceptor.interceptReplace(
             replacement,
             editorState,
-            widget.characterShortcutEvents,
+            _characterShortcutEvents,
           );
           if (result) {
             AppFlowyEditorLog.input.info(
@@ -437,7 +448,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
         await onReplace(
           replacement,
           editorState,
-          widget.characterShortcutEvents,
+          _characterShortcutEvents,
         );
 
         return true;
@@ -447,7 +458,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           final result = await interceptor.interceptNonTextUpdate(
             nonTextUpdate,
             editorState,
-            widget.characterShortcutEvents,
+            _characterShortcutEvents,
           );
           if (result) {
             AppFlowyEditorLog.input.info(
@@ -461,7 +472,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
         await onNonTextUpdate(
           nonTextUpdate,
           editorState,
-          widget.characterShortcutEvents,
+          _characterShortcutEvents,
         );
 
         return true;

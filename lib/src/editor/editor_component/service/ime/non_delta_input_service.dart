@@ -20,6 +20,9 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     super.onFloatingCursor,
   });
 
+  void Function(TextEditingDelta)? selectionMenuInputObserver;
+  bool isApplyingSelectionMenuInput = false;
+
   @override
   TextRange? composingTextRange;
 
@@ -51,14 +54,23 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     bool willApply = true;
     for (final delta in formattedDeltas) {
       _updateComposing(delta);
-      if (delta is TextEditingDeltaInsertion) {
-        if (!(await onInsert(delta))) willApply = false;
-      } else if (delta is TextEditingDeltaDeletion) {
-        if (!(await onDelete(delta))) willApply = false;
-      } else if (delta is TextEditingDeltaReplacement) {
-        if (!(await onReplace(delta))) willApply = false;
-      } else if (delta is TextEditingDeltaNonTextUpdate) {
-        if (!(await onNonTextUpdate(delta))) willApply = false;
+      final menuObserver = selectionMenuInputObserver;
+      isApplyingSelectionMenuInput = menuObserver != null;
+      try {
+        final applied = switch (delta) {
+          TextEditingDeltaInsertion() => await onInsert(delta),
+          TextEditingDeltaDeletion() => await onDelete(delta),
+          TextEditingDeltaReplacement() => await onReplace(delta),
+          TextEditingDeltaNonTextUpdate() => await onNonTextUpdate(delta),
+          _ => true,
+        };
+        if (!applied) {
+          willApply = false;
+        } else if (menuObserver == selectionMenuInputObserver) {
+          menuObserver?.call(delta);
+        }
+      } finally {
+        isApplyingSelectionMenuInput = false;
       }
     }
 

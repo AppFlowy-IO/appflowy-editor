@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:appflowy_editor/appflowy_editor.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
@@ -311,7 +312,13 @@ class SelectionMenuWidget extends StatefulWidget {
 }
 
 class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
-  final _focusNode = FocusNode(debugLabel: 'popup_list_widget');
+  KeyboardServiceWidgetState? _keyboardService;
+  Position? _queryStart;
+
+  TextRange? get _composingRange {
+    final range = _keyboardService?.textInputService.composingTextRange;
+    return range != null && range.isValid && !range.isCollapsed ? range : null;
+  }
 
   int _selectedIndex = 0;
   List<SelectionMenuItem> _showingItems = [];
@@ -320,19 +327,26 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
   int _searchCounter = 0;
 
   String _keyword = '';
+  bool _showingComposingMatches = false;
 
-  String get keyword => _keyword;
-
-  set keyword(String newKeyword) {
-    _keyword = newKeyword;
+  void _filterItems(String query, {required bool isComposing}) {
+    final committedQueryChanged = !isComposing && query != _keyword;
+    if (committedQueryChanged) {
+      if (query.length < _keyword.length && _searchCounter > 0) {
+        _searchCounter--;
+      }
+      _keyword = query;
+    }
+    _showingComposingMatches = isComposing;
 
     // Search items according to the keyword, and calculate the length of
     //  the longest keyword, which is used to dismiss the selection_service.
+    final normalizedQuery = query.toLowerCase();
     var maxKeywordLength = 0;
     final items = widget.items
         .where(
           (item) => item.allKeywords.any((keyword) {
-            final value = keyword.contains(newKeyword.toLowerCase());
+            final value = keyword.contains(normalizedQuery);
             if (value) {
               maxKeywordLength = max(maxKeywordLength, keyword.length);
             }
@@ -344,18 +358,20 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
 
     AppFlowyEditorLog.ui.debug('$items');
 
-    if (keyword.length >= maxKeywordLength + 2 &&
+    if (committedQueryChanged &&
+        query.length >= maxKeywordLength + 2 &&
         !(widget.deleteSlashByDefault && _searchCounter < 2)) {
       return widget.onExit();
     }
     setState(() {
       _showingItems = items;
+      if (_selectedIndex >= items.length) {
+        _selectedIndex = 0;
+      }
     });
 
-    if (_showingItems.isEmpty) {
-      _searchCounter++;
-    } else {
-      _searchCounter = 0;
+    if (committedQueryChanged) {
+      _searchCounter = items.isEmpty ? _searchCounter + 1 : 0;
     }
   }
 
@@ -368,47 +384,50 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
       _scrollController = AutoScrollController();
     }
 
-    keepEditorFocusNotifier.increase();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _focusNode.requestFocus();
-    });
+    final keyboardService = widget.editorState.service.keyboardService;
+    if (keyboardService is KeyboardServiceWidgetState) {
+      _keyboardService = keyboardService;
+      // Capture the caret after the slash before any query input arrives.
+      _queryStart = widget.editorState.selection?.end;
+      keyboardService.selectionMenuKeyHandler = _onKeyEvent;
+      keyboardService.textInputService.selectionMenuInputObserver =
+          _onTextInput;
+    }
   }
 
   @override
   void dispose() {
-    _focusNode.dispose();
-    keepEditorFocusNotifier.decrease();
+    final keyboardService = _keyboardService;
+    if (keyboardService?.selectionMenuKeyHandler == _onKeyEvent) {
+      keyboardService!.selectionMenuKeyHandler = null;
+      keyboardService.textInputService.selectionMenuInputObserver = null;
+    }
     _scrollController?.dispose();
-
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Focus(
-      focusNode: _focusNode,
-      onKeyEvent: _onKeyEvent,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: widget.selectionMenuStyle.selectionMenuBackgroundColor,
-          boxShadow: [
-            BoxShadow(
-              blurRadius: 5,
-              spreadRadius: 1,
-              color: Colors.black.withValues(alpha: 0.1),
-            ),
-          ],
-          borderRadius: BorderRadius.circular(6.0),
-        ),
-        child: _showingItems.isEmpty
-            ? _buildNoResultsWidget(context)
-            : _buildResultsWidget(
-                context,
-                _showingItems,
-                widget.itemCountFilter,
-                _selectedIndex,
-              ),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: widget.selectionMenuStyle.selectionMenuBackgroundColor,
+        boxShadow: [
+          BoxShadow(
+            blurRadius: 5,
+            spreadRadius: 1,
+            color: Colors.black.withValues(alpha: 0.1),
+          ),
+        ],
+        borderRadius: BorderRadius.circular(6.0),
       ),
+      child: _showingItems.isEmpty
+          ? _buildNoResultsWidget(context)
+          : _buildResultsWidget(
+              context,
+              _showingItems,
+              widget.itemCountFilter,
+              _selectedIndex,
+            ),
     );
   }
 
@@ -521,57 +540,54 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
     );
   }
 
-  /// Handles arrow keys to switch selected items
-  /// Handles keyword searches
-  /// Handles enter to select item and esc to exit
-  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+  bool _selectCurrentItem() {
+    if (_composingRange != null || _selectedIndex >= _showingItems.length) {
+      return false;
+    }
+    _showingItems[_selectedIndex]
+        .handler(widget.editorState, widget.menuService, context);
+    return true;
+  }
+
+  KeyEventResult _onKeyEvent(KeyEvent event) {
     AppFlowyEditorLog.keyboard.debug('slash command, on key $event');
 
-    if (event is KeyRepeatEvent) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.skipRemainingHandlers;
     }
 
-    if (event is! KeyDownEvent) {
-      return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final composing = _composingRange != null;
+    if (composing) {
+      // Give the platform IME the key before editor navigation can consume it.
+      return KeyEventResult.skipRemainingHandlers;
     }
 
-    final arrowKeys = [
-      LogicalKeyboardKey.arrowLeft,
-      LogicalKeyboardKey.arrowRight,
-      LogicalKeyboardKey.arrowUp,
-      LogicalKeyboardKey.arrowDown,
-    ];
-
-    if (event.logicalKey == LogicalKeyboardKey.enter) {
-      if (0 <= _selectedIndex && _selectedIndex < _showingItems.length) {
-        _showingItems[_selectedIndex]
-            .handler(widget.editorState, widget.menuService, context);
-
-        return KeyEventResult.handled;
+    if (key == LogicalKeyboardKey.enter) {
+      if (event is KeyDownEvent) {
+        _selectCurrentItem();
       }
-    } else if (event.logicalKey == LogicalKeyboardKey.escape) {
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
       widget.onExit();
-
       return KeyEventResult.handled;
-    } else if (event.logicalKey == LogicalKeyboardKey.backspace) {
-      if (_searchCounter > 0) {
-        _searchCounter--;
-      }
-      if (keyword.isEmpty) {
+    }
+    if (key == LogicalKeyboardKey.backspace) {
+      if (_keyword.isEmpty) {
         widget.onExit();
+        if (widget.deleteSlashByDefault) {
+          backspaceCommand.execute(widget.editorState);
+        }
       } else {
-        keyword = keyword.substring(0, keyword.length - 1);
+        widget.onSelectionUpdate();
+        backspaceCommand.execute(widget.editorState);
+        _updateKeywordFromDocument();
       }
-      _deleteLastCharacters();
-
       return KeyEventResult.handled;
-    } else if (event.character != null &&
-        !arrowKeys.contains(event.logicalKey) &&
-        event.logicalKey != LogicalKeyboardKey.tab) {
-      keyword += event.character!;
-      _insertText(event.character!);
-
-      return KeyEventResult.handled;
+    }
+    if (_showingItems.isEmpty) {
+      return KeyEventResult.skipRemainingHandlers;
     }
 
     var newSelectedIndex = _selectedIndex;
@@ -628,46 +644,42 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
       return KeyEventResult.handled;
     }
 
-    return KeyEventResult.ignored;
+    return KeyEventResult.skipRemainingHandlers;
   }
 
-  Future<void> _deleteLastCharacters({int length = 1}) async {
-    final selection = widget.editorState.selection;
-    if (selection == null || !selection.isCollapsed) {
-      return;
+  void _onTextInput(TextEditingDelta delta) {
+    if (mounted) {
+      _updateKeywordFromDocument();
     }
-    final node = widget.editorState.getNodeAtPath(selection.end.path);
-    final delta = node?.delta;
-    if (node == null || delta == null) {
-      return;
-    }
-
-    widget.onSelectionUpdate();
-    final transaction = widget.editorState.transaction
-      ..deleteText(
-        node,
-        selection.start.offset - length,
-        length,
-      );
-    await widget.editorState.apply(transaction);
   }
 
-  Future<void> _insertText(String text) async {
-    final selection = widget.editorState.selection;
-    if (selection == null || !selection.isSingle) {
+  void _updateKeywordFromDocument() {
+    final editorState = widget.editorState;
+    final start = _queryStart;
+    final selection = editorState.selection;
+    final composing = _composingRange;
+    if (start == null ||
+        selection == null ||
+        !selection.isSingle ||
+        (composing == null && !selection.isCollapsed)) {
+      widget.onExit();
       return;
     }
-    final node = widget.editorState.getNodeAtPath(selection.end.path);
-    if (node == null) {
+    final end = selection.end;
+    // Some IMEs place the caret inside the composing range while editing it.
+    final queryEnd = max(end.offset, composing?.end ?? end.offset);
+    final text = editorState.getNodeAtPath(start.path)?.delta?.toPlainText();
+    if (!listEquals(start.path, end.path) ||
+        text == null ||
+        queryEnd < start.offset ||
+        queryEnd > text.length) {
+      widget.onExit();
       return;
     }
-    widget.onSelectionUpdate();
-    final transaction = widget.editorState.transaction;
-    transaction.insertText(
-      node,
-      selection.end.offset,
-      text,
-    );
-    await widget.editorState.apply(transaction);
+
+    final query = text.substring(start.offset, queryEnd);
+    if (composing != null || _showingComposingMatches || query != _keyword) {
+      _filterItems(query, isComposing: composing != null);
+    }
   }
 }
