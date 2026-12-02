@@ -1,4 +1,5 @@
 import 'package:appflowy_editor/appflowy_editor.dart';
+import 'package:appflowy_editor/src/editor/util/platform_extension.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,50 @@ import '../../infra/testable_editor.dart';
 
 void main() async {
   group('delta input insert - widget test', () {
+    testWidgets(
+      'retains the first Japanese clause when the composing range advances',
+      (tester) async {
+        final editor = tester.editor..addEmptyParagraph();
+        await editor.startTesting();
+        await editor.updateSelection(Selection.collapsed(Position(path: [0])));
+
+        Future<void> sendEditingValue(String text, TextRange composing) async {
+          final input = tester.testTextInput;
+          input.log.clear();
+          input.updateEditingValue(
+            TextEditingValue(
+              text: ' $text',
+              selection: TextSelection.collapsed(offset: text.length + 1),
+              composing: composing,
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(editor.nodeAtPath([0])!.delta!.toPlainText(), text);
+          expect(
+            input.log
+                .where((call) => call.method == 'TextInput.setEditingState'),
+            isEmpty,
+            reason: 'The editor must preserve the composing range from macOS.',
+          );
+        }
+
+        await sendEditingValue(
+          'ごはんたべたい',
+          const TextRange(start: 1, end: 8),
+        );
+        await sendEditingValue(
+          'ご飯たべたい',
+          const TextRange(start: 3, end: 7),
+        );
+        await sendEditingValue(
+          'ご飯食べたい',
+          const TextRange(start: 3, end: 7),
+        );
+        await sendEditingValue('ご飯食べたい', TextRange.empty);
+      },
+      skip: !PlatformExtension.isMacOS,
+    );
+
     testWidgets('underlines only the active composing text until commit',
         (tester) async {
       final editor = tester.editor..addParagraph(initialText: 'AB');
