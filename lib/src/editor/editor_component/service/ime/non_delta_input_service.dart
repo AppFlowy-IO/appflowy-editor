@@ -331,9 +331,11 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   }
 
   void _updateComposing(TextEditingDelta delta) {
-    if (delta is TextEditingDeltaNonTextUpdate || usesMobileComposingRange) {
-      // Mobile IMEs can move the start at syllable boundaries. Merging with
-      // the previous range can make the editor restart the active composition.
+    if (delta is TextEditingDeltaNonTextUpdate ||
+        usesMobileComposingRange ||
+        PlatformExtension.isMacOS) {
+      // IMEs can move the start at syllable or clause boundaries. Merging
+      // with the previous range can put committed text back into composition.
       composingTextRange = delta.composing;
     } else {
       composingTextRange = composingTextRange != null &&
