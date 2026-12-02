@@ -21,6 +21,25 @@ const _emptyCounters = Counters();
 ///
 final _wordRegex = RegExp(r"\S+");
 
+/// Matches a single Han ideograph.
+///
+/// Chinese and Japanese are written without spaces between words, so a
+/// whitespace separated token would swallow a whole sentence as one word.
+/// Every ideograph is therefore counted as its own word.
+final _hanRegex = RegExp(
+  r'[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]'
+  r'|[\u{20000}-\u{2A6DF}\u{2F800}-\u{2FA1F}]',
+  unicode: true,
+);
+
+/// Matches CJK punctuation.
+///
+/// It separates words, but is never counted as one.
+final _cjkPunctuationRegex = RegExp(
+  r'[\u3000-\u303F\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF60]',
+  unicode: true,
+);
+
 /// Used by the [WordCountService] to contain
 /// count statistics in eg. a [Document] or in
 /// the current [Selection].
@@ -279,7 +298,17 @@ class WordCountService with ChangeNotifier {
     return Counters(wordCount: wCount, charCount: cCount);
   }
 
-  int _wordsInString(String delta) => _wordRegex.allMatches(delta).length;
+  int _wordsInString(String text) {
+    final ideographs = _hanRegex.allMatches(text).length;
+
+    // Remove the ideographs and the CJK punctuation, so that the remaining
+    // text can be counted as whitespace separated words.
+    final rest = text
+        .replaceAll(_hanRegex, ' ')
+        .replaceAll(_cjkPunctuationRegex, ' ');
+
+    return ideographs + _wordRegex.allMatches(rest).length;
+  }
 
   String _toPlainText(Node node) => node.delta?.toPlainText() ?? '';
 }
