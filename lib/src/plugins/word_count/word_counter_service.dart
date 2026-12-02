@@ -32,11 +32,21 @@ final _hanRegex = RegExp(
   unicode: true,
 );
 
+/// Matches a single kana character.
+///
+/// Japanese mixes kana and kanji inside the same word, so both are counted
+/// per character, the same way Chinese is counted.
+final _kanaRegex = RegExp(
+  r'[\u3040-\u309F\u30A0-\u30FA\u30FC-\u30FF\u31F0-\u31FF\uFF66-\uFF9D]'
+  r'|[\u{1B000}-\u{1B16F}]',
+  unicode: true,
+);
+
 /// Matches CJK punctuation.
 ///
 /// It separates words, but is never counted as one.
 final _cjkPunctuationRegex = RegExp(
-  r'[\u3000-\u303F\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF60]',
+  r'[\u3000-\u303F\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF60]',
   unicode: true,
 );
 
@@ -299,15 +309,18 @@ class WordCountService with ChangeNotifier {
   }
 
   int _wordsInString(String text) {
-    final ideographs = _hanRegex.allMatches(text).length;
+    final cjkCharacters =
+        _hanRegex.allMatches(text).length + _kanaRegex.allMatches(text).length;
 
-    // Remove the ideographs and the CJK punctuation, so that the remaining
-    // text can be counted as whitespace separated words.
+    // Remove the CJK characters and the CJK punctuation, so that the remaining
+    // text can be counted as whitespace separated words. Korean is written
+    // with spaces between the words, so it is counted that way.
     final rest = text
         .replaceAll(_hanRegex, ' ')
+        .replaceAll(_kanaRegex, ' ')
         .replaceAll(_cjkPunctuationRegex, ' ');
 
-    return ideographs + _wordRegex.allMatches(rest).length;
+    return cjkCharacters + _wordRegex.allMatches(rest).length;
   }
 
   String _toPlainText(Node node) => node.delta?.toPlainText() ?? '';
