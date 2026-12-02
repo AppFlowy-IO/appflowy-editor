@@ -4,6 +4,7 @@ import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:appflowy_editor/src/editor/editor_component/service/ime/text_diff.dart';
 import 'package:appflowy_editor/src/editor/editor_component/service/ime/text_input_service.dart';
 import 'package:appflowy_editor/src/editor/util/platform_extension.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 // string from flutter callback
@@ -22,6 +23,9 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
 
   void Function(TextEditingDelta)? selectionMenuInputObserver;
   bool isApplyingSelectionMenuInput = false;
+
+  @visibleForTesting
+  bool get usesMobileComposingRange => PlatformExtension.isMobile;
 
   @override
   TextRange? composingTextRange;
@@ -315,7 +319,9 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   }
 
   void _updateComposing(TextEditingDelta delta) {
-    if (delta is TextEditingDeltaNonTextUpdate) {
+    if (delta is TextEditingDeltaNonTextUpdate || usesMobileComposingRange) {
+      // Mobile IMEs can move the start at syllable boundaries. Merging with
+      // the previous range can make the editor restart the active composition.
       composingTextRange = delta.composing;
     } else {
       composingTextRange = composingTextRange != null &&

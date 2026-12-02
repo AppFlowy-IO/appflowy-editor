@@ -111,5 +111,33 @@ void main() async {
       expect(editor.nodeAtPath([0])!.delta!.toPlainText(), '这是');
       await editor.dispose();
     });
+
+    testWidgets('resumes hardware shortcuts when composition ends in place',
+        (tester) async {
+      final editor = tester.editor..addParagraph(initialText: '删');
+      await editor.startTesting();
+      await editor.updateSelection(Selection.single(path: [0], startOffset: 1));
+
+      final imeInput = editor.ime.imeInput;
+      await imeInput.apply([
+        const TextEditingDeltaInsertion(
+          oldText: ' 删',
+          textInserted: '除',
+          insertionOffset: 2,
+          selection: TextSelection.collapsed(offset: 3),
+          composing: TextRange(start: 2, end: 3),
+        ),
+      ]);
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      expect(editor.nodeAtPath([0])!.delta!.toPlainText(), '删除');
+
+      imeInput.clearComposingTextRange();
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pumpAndSettle();
+      expect(editor.nodeAtPath([0])!.delta!.toPlainText(), '删');
+      await editor.dispose();
+    });
   });
 }
