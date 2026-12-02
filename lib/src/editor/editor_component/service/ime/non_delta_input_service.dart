@@ -17,6 +17,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     required super.onReplace,
     required super.onNonTextUpdate,
     required super.onPerformAction,
+    this.onComposingRangeChanged,
     super.contentInsertionConfiguration,
     super.onFloatingCursor,
   });
@@ -27,8 +28,19 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   @visibleForTesting
   bool get usesMobileComposingRange => PlatformExtension.isMobile;
 
+  final ValueChanged<TextRange?>? onComposingRangeChanged;
+  TextRange? _composingTextRange;
+
   @override
-  TextRange? composingTextRange;
+  TextRange? get composingTextRange => _composingTextRange;
+
+  set composingTextRange(TextRange? range) {
+    if (_composingTextRange == range) {
+      return;
+    }
+    _composingTextRange = range;
+    onComposingRangeChanged?.call(range);
+  }
 
   @override
   bool get attached => _textInputConnection?.attached ?? false;
