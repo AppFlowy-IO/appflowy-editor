@@ -43,6 +43,38 @@ void main() {
       expect(service.composingTextRange, TextRange.empty);
     });
 
+    testWidgets('sends the unshifted caret rect for marked text',
+        (tester) async {
+      final service = NonDeltaTextInputService(
+        onInsert: (_) async => true,
+        onDelete: (_) async => true,
+        onReplace: (_) async => true,
+        onNonTextUpdate: (_) async => true,
+        onPerformAction: (_) async {},
+      );
+      addTearDown(service.close);
+      service.attach(
+        const TextEditingValue(selection: TextSelection.collapsed(offset: 0)),
+        const TextInputConfiguration(),
+      );
+      const caret = Rect.fromLTWH(12, 20, 2, 18);
+      service.updateCaretPosition(
+        const Size(120, 90),
+        Matrix4.identity(),
+        caret,
+      );
+
+      final markedRect = tester.testTextInput.log.lastWhere(
+        (call) => call.method == 'TextInput.setMarkedTextRect',
+      );
+      expect(markedRect.arguments, {
+        'x': caret.left,
+        'y': caret.top,
+        'width': caret.width,
+        'height': caret.height,
+      });
+    });
+
     test('actions', () {
       bool onInsert = false,
           onDelete = false,
