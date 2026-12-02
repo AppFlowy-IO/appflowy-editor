@@ -453,7 +453,7 @@ class _AppFlowyRichTextState extends State<AppFlowyRichText>
     }
     textSpan = adjustTextSpan(textSpan);
 
-    return RichText(
+    final richText = RichText(
       key: textKey,
       textAlign: widget.textAlign ?? TextAlign.start,
       textHeightBehavior: TextHeightBehavior(
@@ -467,6 +467,24 @@ class _AppFlowyRichTextState extends State<AppFlowyRichText>
       textDirection: textDirection(),
       textScaler:
           TextScaler.linear(widget.editorState.editorStyle.textScaleFactor),
+    );
+
+    final keyboard = widget.editorState.service.keyboardService;
+    final composing = keyboard is KeyboardServiceWidgetState
+        ? keyboard.composingRangeFor(widget.node)
+        : null;
+    if (composing == null ||
+        !composing.isNormalized ||
+        composing.end > widget.node.delta!.length) {
+      return richText;
+    }
+    return CustomPaint(
+      foregroundPainter: _ComposingUnderline(
+        paragraph: () => _renderParagraph,
+        range: composing,
+        color: widget.cursorColor,
+      ),
+      child: richText,
     );
   }
 
@@ -730,6 +748,40 @@ class _AppFlowyRichTextState extends State<AppFlowyRichText>
 
     return textSelection;
   }
+}
+
+class _ComposingUnderline extends CustomPainter {
+  _ComposingUnderline({
+    required this.paragraph,
+    required this.range,
+    required this.color,
+  });
+
+  final RenderParagraph? Function() paragraph;
+  final TextRange range;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final boxes = paragraph()?.getBoxesForSelection(
+      TextSelection(baseOffset: range.start, extentOffset: range.end),
+    );
+    if (boxes == null) {
+      return;
+    }
+
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1;
+    for (final box in boxes) {
+      final y = box.bottom - paint.strokeWidth / 2;
+      canvas.drawLine(Offset(box.left, y), Offset(box.right, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ComposingUnderline oldDelegate) =>
+      oldDelegate.range != range || oldDelegate.color != color;
 }
 
 extension AppFlowyRichTextAttributes on Attributes {

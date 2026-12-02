@@ -39,6 +39,30 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
   late final FocusNode focusNode;
 
   final List<AppFlowyKeyboardServiceInterceptor> interceptors = [];
+  Node? _composingNode;
+
+  TextRange? composingRangeFor(Node node) => identical(node, _composingNode)
+      ? textInputService.composingTextRange
+      : null;
+
+  void _onComposingRangeChanged(TextRange? range) {
+    if (editorState.isDisposed) {
+      return;
+    }
+    final previousNode = _composingNode;
+    final selection = editorState.selection;
+    _composingNode = range != null &&
+            range.isValid &&
+            !range.isCollapsed &&
+            selection != null &&
+            selection.isSingle
+        ? editorState.getNodeAtPath(selection.start.path)
+        : null;
+    if (!identical(previousNode, _composingNode)) {
+      previousNode?.notify();
+    }
+    _composingNode?.notify();
+  }
 
   // previous selection
   Selection? previousSelection;
@@ -74,6 +98,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
   @override
   void dispose() {
+    _composingNode = null;
     textInputService.close();
     editorState.selectionNotifier.removeListener(_onSelectionChanged);
     editorState.service.selectionService.unregisterGestureInterceptor(
@@ -365,6 +390,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
   NonDeltaTextInputService buildTextInputService() {
     return NonDeltaTextInputService(
+      onComposingRangeChanged: _onComposingRangeChanged,
       onInsert: (insertion) async {
         for (final interceptor in interceptors) {
           final result = await interceptor.interceptInsert(

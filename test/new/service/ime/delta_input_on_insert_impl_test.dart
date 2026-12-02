@@ -1,4 +1,6 @@
 import 'package:appflowy_editor/appflowy_editor.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -6,6 +8,86 @@ import '../../infra/testable_editor.dart';
 
 void main() async {
   group('delta input insert - widget test', () {
+    testWidgets('underlines only the active composing text until commit',
+        (tester) async {
+      final editor = tester.editor..addParagraph(initialText: 'AB');
+      await editor.startTesting();
+      await editor.updateSelection(Selection.single(path: [0], startOffset: 1));
+
+      final underline = find.byWidgetPredicate(
+        (widget) =>
+            widget is CustomPaint &&
+            widget.foregroundPainter != null &&
+            widget.child is RichText,
+      );
+      expect(underline, findsNothing);
+
+      final input = editor.ime.imeInput;
+      await input.apply([
+        const TextEditingDeltaInsertion(
+          oldText: ' AB',
+          textInserted: 'あいう',
+          insertionOffset: 2,
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange(start: 2, end: 5),
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(underline, findsOneWidget);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: underline, matching: find.byType(RichText)),
+      );
+      final composingBox = paragraph
+          .getBoxesForSelection(
+            const TextSelection(baseOffset: 1, extentOffset: 4),
+          )
+          .single;
+      final y = composingBox.bottom - 0.5;
+      expect(
+        underline,
+        paints
+          ..line(
+            p1: Offset(composingBox.left, y),
+            p2: Offset(composingBox.right, y),
+          ),
+      );
+
+      final delta = editor.nodeAtPath([0])!.delta!;
+      expect(
+        delta.whereType<TextInsert>().any(
+              (insert) =>
+                  insert.attributes?[AppFlowyRichTextKeys.underline] == true,
+            ),
+        isFalse,
+      );
+      await input.apply([
+        const TextEditingDeltaNonTextUpdate(
+          oldText: ' AあいうB',
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange.empty,
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(underline, findsNothing);
+      expect(delta.toPlainText(), 'AあいうB');
+      expect(editor.nodeAtPath([0])!.delta, delta);
+
+      await input.apply([
+        const TextEditingDeltaNonTextUpdate(
+          oldText: ' AあいうB',
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange(start: 2, end: 5),
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(underline, findsOneWidget);
+
+      input.close();
+      await tester.pumpAndSettle();
+      expect(underline, findsNothing);
+      await editor.dispose();
+    });
+
     const text = 'Welcome to AppFlowy Editor 🔥!';
 
     // Before
