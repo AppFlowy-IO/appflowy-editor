@@ -100,17 +100,21 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   ) {
     final formattedValue = textEditingValue.format();
 
-    // On Windows, the IME (e.g. Korean / other CJK) owns the editing state
-    // while a composing region is active. Pushing `setEditingState` back to the
-    // engine mid-composition cancels/forks the composition and corrupts the
-    // text (jamo get scrambled / duplicated). The text input connection is
+    // On Windows and Linux, the IME (e.g. Korean / other CJK) owns the editing
+    // state while a composing region is active. Pushing `setEditingState` back
+    // to the engine mid-composition cancels/forks the composition and corrupts
+    // the text (jamo get scrambled / duplicated). The text input connection is
     // already attached at this point, so we simply skip re-attaching while a
     // composition is in progress and let the IME drive the state.
     final composing = composingTextRange;
-    if (PlatformExtension.isWindows &&
-        composing != null &&
-        composing.isValid &&
-        !composing.isCollapsed) {
+    final isComposing =
+        composing != null && composing.isValid && !composing.isCollapsed;
+    if (isComposing &&
+        (PlatformExtension.isWindows || PlatformExtension.isLinux) &&
+        (_textInputConnection?.attached ?? false)) {
+      AppFlowyEditorLog.input.debug(
+        'skip attaching the text editing value during a composition',
+      );
       return;
     }
 
