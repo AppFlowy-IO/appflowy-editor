@@ -132,5 +132,95 @@ void main() async {
       expect(odSelectionCounters.wordCount, 3);
       expect(odSelectionCounters.charCount, text.length);
     });
+
+    group('CJK counting', () {
+      testWidgets('counts every Chinese character as one word',
+          (tester) async {
+        const text = '今天天气不错';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        expect(counters.wordCount, 6);
+        expect(counters.charCount, 6);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('counts Chinese characters mixed with English words',
+          (tester) async {
+        const text = 'hello 世界';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        // "hello" plus one word per Chinese character.
+        expect(counters.wordCount, 3);
+        expect(counters.charCount, 8);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('does not count CJK punctuation as a word', (tester) async {
+        const text = '你好，世界！';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        expect(counters.wordCount, 4);
+        expect(counters.charCount, 6);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('keeps counting English text as whitespace separated words',
+          (tester) async {
+        const text = 'Welcome to Appflowy!';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        expect(counters.wordCount, 3);
+        expect(counters.charCount, text.length);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('counts Chinese characters in the selection',
+          (tester) async {
+        const text = '今天天气不错';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState)
+          ..register();
+
+        await editor.updateSelection(
+          Selection(
+            start: Position(path: [0]),
+            end: Position(path: [0], offset: 4),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(service.selectionCounters.wordCount, 4);
+        expect(service.selectionCounters.charCount, 4);
+
+        service.dispose();
+        await editor.dispose();
+      });
+    });
   });
 }
