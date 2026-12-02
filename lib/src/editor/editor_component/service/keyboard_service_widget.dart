@@ -51,9 +51,6 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
   // previous selection
   Selection? previousSelection;
 
-  // use for IME only
-  bool enableIMEShortcuts = true;
-
   // use for hardware keyboard only
   bool enableKeyboardShortcuts = true;
 
@@ -66,7 +63,6 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     interceptor = SelectionGestureInterceptor(
       key: 'keyboard',
       canTap: (details) {
-        enableIMEShortcuts = true;
         focusNode.requestFocus();
         textInputService.close();
 
@@ -183,12 +179,12 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
       return KeyEventResult.ignored;
     }
 
-    if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
-        !enableIMEShortcuts) {
-      if (textInputService.composingTextRange != TextRange.empty) {
-        return KeyEventResult.skipRemainingHandlers;
-      }
+    final composing = textInputService.composingTextRange;
+    if (composing != null && composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.skipRemainingHandlers;
+    }
 
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
 
@@ -225,8 +221,6 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
     // attach the delta text input service if needed
     final selection = editorState.selection;
-
-    enableIMEShortcuts = true;
 
     if (selection == null) {
       textInputService.close();
@@ -266,10 +260,6 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
               widget.contentInsertionConfiguration?.allowedMimeTypes ?? [],
         ),
       );
-      // disable shortcuts when the IME active
-      enableIMEShortcuts = textEditingValue.composing == TextRange.empty;
-    } else {
-      enableIMEShortcuts = true;
     }
   }
 
