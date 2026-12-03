@@ -8,14 +8,17 @@ import 'word_count_test_support.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('editor counts kanji and kana after editing and selection',
-      (tester) async {
-    await verifyWordCount(
-      tester,
-      text: '日本語を学ぶ。',
-      wordCount: 6,
-      selectedLength: 5,
-      selectedWordCount: 5,
-    );
-  }, skip: !Platform.isMacOS);
+  testWidgets(
+    'editor counts kanji and kana after editing and selection',
+    (tester) async {
+      await verifyWordCount(
+        tester,
+        text: '日本語を学ぶ。',
+        wordCount: 6,
+        selectedLength: 5,
+        selectedWordCount: 5,
+      );
+    },
+    skip: !Platform.isMacOS,
+  );
 }

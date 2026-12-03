@@ -12,23 +12,30 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   for (final locale in [const Locale('ko'), const Locale('ko', 'KR')]) {
-    testWidgets('the desktop slash menu is localized for $locale',
-        (tester) async {
-      final editor = EditorState.blank();
-      addTearDown(editor.dispose);
-      final keyboard = await mountEditor(tester, editor, locale: locale);
-      await replayEditingValue(tester, keyboard, '/');
+    testWidgets(
+      'the desktop slash menu is localized for $locale',
+      (tester) async {
+        final editor = EditorState.blank();
+        addTearDown(editor.dispose);
+        final keyboard = await mountEditor(tester, editor, locale: locale);
+        await replayEditingValue(tester, keyboard, '/');
 
-      final menu = find.byType(SelectionMenuWidget);
-      expect(menu, findsOneWidget);
-      expect(find.descendant(of: menu, matching: find.text('텍스트')),
-          findsOneWidget);
-      expect(find.descendant(of: menu, matching: find.text('제목1')),
-          findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(menu, findsNothing);
-      debugPrint('CJK1127 PASS: $locale displays Korean slash menu labels');
-    }, skip: !Platform.isMacOS);
+        final menu = find.byType(SelectionMenuWidget);
+        expect(menu, findsOneWidget);
+        expect(
+          find.descendant(of: menu, matching: find.text('텍스트')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: menu, matching: find.text('제목1')),
+          findsOneWidget,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing);
+        debugPrint('CJK1127 PASS: $locale displays Korean slash menu labels');
+      },
+      skip: !Platform.isMacOS,
+    );
   }
 }

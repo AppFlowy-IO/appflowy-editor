@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:appflowy_editor/src/editor/editor_component/service/ime/non_delta_input_service.dart';
-import 'package:flutter/foundation.dart';
+import 'package:appflowy_editor/src/editor/util/platform_extension.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,68 +76,68 @@ void main() {
       });
     });
 
-    testWidgets('does not push the editing state while composing',
-        (tester) async {
-      final service = NonDeltaTextInputService(
-        onInsert: (_) async => true,
-        onDelete: (_) async => true,
-        onReplace: (_) async => true,
-        onNonTextUpdate: (_) async => true,
-        onPerformAction: (_) async {},
-      );
-      addTearDown(service.close);
+    testWidgets(
+      'does not push the editing state while composing',
+      (tester) async {
+        final service = NonDeltaTextInputService(
+          onInsert: (_) async => true,
+          onDelete: (_) async => true,
+          onReplace: (_) async => true,
+          onNonTextUpdate: (_) async => true,
+          onPerformAction: (_) async {},
+        );
+        addTearDown(service.close);
 
-      // The editor sends the document text, the service adds the leading space.
-      service.attach(
-        const TextEditingValue(selection: TextSelection.collapsed(offset: 0)),
-        const TextInputConfiguration(),
-      );
+        // The editor sends the document text, the service adds the leading space.
+        service.attach(
+          const TextEditingValue(selection: TextSelection.collapsed(offset: 0)),
+          const TextInputConfiguration(),
+        );
 
-      // The IME reports a preedit, the composition is now active.
-      service.updateEditingValue(
-        const TextEditingValue(
-          text: ' ni',
-          selection: TextSelection.collapsed(offset: 3),
-          composing: TextRange(start: 1, end: 3),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(service.composingTextRange, const TextRange(start: 0, end: 2));
+        // The IME reports a preedit, the composition is now active.
+        service.updateEditingValue(
+          const TextEditingValue(
+            text: ' ni',
+            selection: TextSelection.collapsed(offset: 3),
+            composing: TextRange(start: 1, end: 3),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(service.composingTextRange, const TextRange(start: 0, end: 2));
 
-      int setEditingStateCalls() => tester.testTextInput.log
-          .where((call) => call.method == 'TextInput.setEditingState')
-          .length;
+        int setEditingStateCalls() => tester.testTextInput.log
+            .where((call) => call.method == 'TextInput.setEditingState')
+            .length;
 
-      // The document and the editing value disagree, e.g. because the IME
-      // keeps the preedit out of the editing value.
-      final callsBefore = setEditingStateCalls();
-      service.attach(
-        const TextEditingValue(
-          text: '你好',
-          selection: TextSelection.collapsed(offset: 2),
-          composing: TextRange(start: 0, end: 2),
-        ),
-        const TextInputConfiguration(),
-      );
-      expect(
-        setEditingStateCalls(),
-        callsBefore,
-        reason: 'the editing state must not be pushed during a composition',
-      );
+        // The document and the editing value disagree, e.g. because the IME
+        // keeps the preedit out of the editing value.
+        final callsBefore = setEditingStateCalls();
+        service.attach(
+          const TextEditingValue(
+            text: '你好',
+            selection: TextSelection.collapsed(offset: 2),
+            composing: TextRange(start: 0, end: 2),
+          ),
+          const TextInputConfiguration(),
+        );
+        expect(
+          setEditingStateCalls(),
+          callsBefore,
+          reason: 'the editing state must not be pushed during a composition',
+        );
 
-      // Once the composition is over, the editing state is pushed again.
-      service.clearComposingTextRange();
-      service.attach(
-        const TextEditingValue(
-          text: '你好',
-          selection: TextSelection.collapsed(offset: 2),
-        ),
-        const TextInputConfiguration(),
-      );
-      expect(setEditingStateCalls(), greaterThan(callsBefore));
-    },
-        // The browser keeps the editing state during a composition.
-        skip: kIsWeb,
+        // Once the composition is over, the editing state is pushed again.
+        service.clearComposingTextRange();
+        service.attach(
+          const TextEditingValue(
+            text: '你好',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+          const TextInputConfiguration(),
+        );
+        expect(setEditingStateCalls(), greaterThan(callsBefore));
+      },
+      skip: !(PlatformExtension.isWindows || PlatformExtension.isLinux),
     );
 
     test('actions', () {

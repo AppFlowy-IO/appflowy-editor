@@ -115,6 +115,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
       AppFlowyEditorLog.input.debug(
         'skip attaching the text editing value during a composition',
       );
+
       return;
     }
 

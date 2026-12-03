@@ -81,8 +81,11 @@ void main() {
         }
       }
 
-      expect(observed, expected,
-          reason: 'Each syllable must compose in order.');
+      expect(
+        observed,
+        expected,
+        reason: 'Each syllable must compose in order.',
+      );
       expect(node.delta!.toPlainText(), '하하하하');
       debugPrint('CJK755 PASS: four syllables composed to 하하하하');
     },
