@@ -29,7 +29,6 @@ class KeyboardServiceWidget extends StatefulWidget {
   State<KeyboardServiceWidget> createState() => KeyboardServiceWidgetState();
 }
 
-@visibleForTesting
 class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     implements AppFlowyKeyboardService {
   late final SelectionGestureInterceptor interceptor;
@@ -39,6 +38,8 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
   late final FocusNode focusNode;
 
   final List<AppFlowyKeyboardServiceInterceptor> interceptors = [];
+  // The document owns the composing node.
+  // ignore: dispose_fields
   Node? _composingNode;
 
   TextRange? composingRangeFor(Node node) => identical(node, _composingNode)

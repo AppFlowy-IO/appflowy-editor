@@ -73,7 +73,8 @@ void main() {
 
       if (const bool.fromEnvironment('MACOS_CHINESE_IME_LIVE')) {
         debugPrint(
-            'CJK4207 READY: type wo de and commit 我的 with system Pinyin');
+          'CJK4207 READY: type wo de and commit 我的 with system Pinyin',
+        );
         final timer = Stopwatch()..start();
         var sawComposition = false;
         while (timer.elapsed < const Duration(seconds: 60)) {
@@ -145,7 +146,10 @@ void main() {
       expect(editor.selection, Selection.single(path: [1], startOffset: 2));
 
       Future<void> press(
-          LogicalKeyboardKey key, List<int> path, int? offset) async {
+        LogicalKeyboardKey key,
+        List<int> path,
+        int? offset,
+      ) async {
         await tester.sendKeyEvent(key);
         await tester.pumpAndSettle();
         log(key.debugName ?? 'key');
@@ -186,7 +190,8 @@ void main() {
       await press(LogicalKeyboardKey.backspace, [1], 0);
       expect(paragraphs(), ['上方段落', '', '下方段落']);
       debugPrint(
-          'CJK4207 PASS: arrows, Enter, Delete and Backspace after commit');
+        'CJK4207 PASS: arrows, Enter, Delete and Backspace after commit',
+      );
     },
     skip: !Platform.isMacOS,
     timeout: const Timeout(Duration(seconds: 90)),

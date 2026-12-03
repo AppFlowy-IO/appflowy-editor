@@ -478,6 +478,7 @@ class _AppFlowyRichTextState extends State<AppFlowyRichText>
         composing.end > widget.node.delta!.length) {
       return richText;
     }
+
     return CustomPaint(
       foregroundPainter: _ComposingUnderline(
         paragraph: () => _renderParagraph,

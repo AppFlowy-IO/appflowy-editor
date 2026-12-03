@@ -378,6 +378,7 @@ class EditorState {
     if (reason != SelectionUpdateReason.uiEvent) {
       completer.complete();
     }
+
     return completer.future;
   }
 

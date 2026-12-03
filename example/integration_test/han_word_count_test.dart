@@ -8,14 +8,17 @@ import 'word_count_test_support.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('editor counts Han characters after editing and selection',
-      (tester) async {
-    await verifyWordCount(
-      tester,
-      text: '你好，世界！abc',
-      wordCount: 5,
-      selectedLength: 3,
-      selectedWordCount: 2,
-    );
-  }, skip: !Platform.isMacOS);
+  testWidgets(
+    'editor counts Han characters after editing and selection',
+    (tester) async {
+      await verifyWordCount(
+        tester,
+        text: '你好，世界！abc',
+        wordCount: 5,
+        selectedLength: 3,
+        selectedWordCount: 2,
+      );
+    },
+    skip: !Platform.isMacOS,
+  );
 }

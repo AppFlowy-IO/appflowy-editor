@@ -100,7 +100,8 @@ void main() {
           );
           observedPreedit = true;
           debugPrint(
-              'CJK945 PREEDIT PASS: underline painted; commit $expected');
+            'CJK945 PREEDIT PASS: underline painted; commit $expected',
+          );
         }
         if (observedPreedit && (range == null || range.isCollapsed)) {
           break;
@@ -119,7 +120,8 @@ void main() {
         isFalse,
       );
       debugPrint(
-          'CJK945 PASS: commit cleared the underline and kept $expected');
+        'CJK945 PASS: commit cleared the underline and kept $expected',
+      );
     },
     skip: !Platform.isAndroid ||
         !const bool.fromEnvironment('RUN_JAPANESE_IME_TEST'),

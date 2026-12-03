@@ -312,11 +312,14 @@ class SelectionMenuWidget extends StatefulWidget {
 }
 
 class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
+  // Flutter manages the keyboard service widget state.
+  // ignore: dispose_fields
   KeyboardServiceWidgetState? _keyboardService;
   Position? _queryStart;
 
   TextRange? get _composingRange {
     final range = _keyboardService?.textInputService.composingTextRange;
+
     return range != null && range.isValid && !range.isCollapsed ? range : null;
   }
 
@@ -546,6 +549,7 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
     }
     _showingItems[_selectedIndex]
         .handler(widget.editorState, widget.menuService, context);
+
     return true;
   }
 
@@ -567,10 +571,12 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
       if (event is KeyDownEvent) {
         _selectCurrentItem();
       }
+
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape) {
       widget.onExit();
+
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.backspace) {
@@ -584,6 +590,7 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
         backspaceCommand.execute(widget.editorState);
         _updateKeywordFromDocument();
       }
+
       return KeyEventResult.handled;
     }
     if (_showingItems.isEmpty) {
@@ -663,6 +670,7 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
         !selection.isSingle ||
         (composing == null && !selection.isCollapsed)) {
       widget.onExit();
+
       return;
     }
     final end = selection.end;
@@ -674,6 +682,7 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
         queryEnd < start.offset ||
         queryEnd > text.length) {
       widget.onExit();
+
       return;
     }
 

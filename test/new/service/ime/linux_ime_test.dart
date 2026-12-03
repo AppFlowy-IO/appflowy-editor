@@ -94,6 +94,7 @@ void main() {
     Future<LinuxIme> startIme(TestableEditor editor) async {
       final service = editor.ime.imeInput as NonDeltaTextInputService;
       final value = service.currentTextEditingValue!;
+
       return LinuxIme(value.text, value.selection);
     }
 
