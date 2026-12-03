@@ -132,5 +132,197 @@ void main() async {
       expect(odSelectionCounters.wordCount, 3);
       expect(odSelectionCounters.charCount, text.length);
     });
+
+    group('CJK counting', () {
+      testWidgets('counts every Chinese character as one word', (tester) async {
+        const text = '今天天气不错';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        expect(counters.wordCount, 6);
+        expect(counters.charCount, 6);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('counts Chinese characters mixed with English words',
+          (tester) async {
+        const text = 'hello 世界';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        // "hello" plus one word per Chinese character.
+        expect(counters.wordCount, 3);
+        expect(counters.charCount, 8);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('does not count CJK punctuation as a word', (tester) async {
+        const text = '你好，世界！';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        expect(counters.wordCount, 4);
+        expect(counters.charCount, 6);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('keeps counting English text as whitespace separated words',
+          (tester) async {
+        const text = 'Welcome to Appflowy!';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        expect(counters.wordCount, 3);
+        expect(counters.charCount, text.length);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('counts Chinese characters in the selection', (tester) async {
+        const text = '今天天气不错';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState)
+          ..register();
+
+        await editor.updateSelection(
+          Selection(
+            start: Position(path: [0]),
+            end: Position(path: [0], offset: 4),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(service.selectionCounters.wordCount, 4);
+        expect(service.selectionCounters.charCount, 4);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('counts every Japanese character as one word',
+          (tester) async {
+        const text = 'こんにちは';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        expect(counters.wordCount, 5);
+        expect(counters.charCount, 5);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('counts Japanese kanji and kana with the same rule',
+          (tester) async {
+        const text = 'こんにちは世界';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        expect(counters.wordCount, 7);
+        expect(counters.charCount, 7);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('does not count Japanese punctuation as a word',
+          (tester) async {
+        const text = '東京に行きます。';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        // The ideograph, the kana and the trailing punctuation.
+        expect(counters.wordCount, 7);
+        expect(counters.charCount, 8);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('counts Japanese characters in the selection',
+          (tester) async {
+        const text = 'こんにちは世界';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState)
+          ..register();
+
+        await editor.updateSelection(
+          Selection(
+            start: Position(path: [0]),
+            end: Position(path: [0], offset: 3),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(service.selectionCounters.wordCount, 3);
+        expect(service.selectionCounters.charCount, 3);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('counts Korean words separated by spaces', (tester) async {
+        const text = '안녕하세요 세계';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        expect(counters.wordCount, 2);
+        expect(counters.charCount, 8);
+
+        service.dispose();
+        await editor.dispose();
+      });
+
+      testWidgets('counts a Korean sentence as space separated words',
+          (tester) async {
+        const text = '오늘은 날마가 좋식니다';
+        final editor = tester.editor..addParagraph(initialText: text);
+        await editor.startTesting();
+
+        final service = WordCountService(editorState: editor.editorState);
+        final counters = service.getDocumentCounters();
+
+        expect(counters.wordCount, 3);
+        expect(counters.charCount, 12);
+
+        service.dispose();
+        await editor.dispose();
+      });
+    });
   });
 }

@@ -4,6 +4,7 @@ import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:appflowy_editor/src/editor/editor_component/service/ime/text_diff.dart';
 import 'package:appflowy_editor/src/editor/editor_component/service/ime/text_input_service.dart';
 import 'package:appflowy_editor/src/editor/util/platform_extension.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 // string from flutter callback
@@ -16,12 +17,30 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     required super.onReplace,
     required super.onNonTextUpdate,
     required super.onPerformAction,
+    this.onComposingRangeChanged,
     super.contentInsertionConfiguration,
     super.onFloatingCursor,
   });
 
+  void Function(TextEditingDelta)? selectionMenuInputObserver;
+  bool isApplyingSelectionMenuInput = false;
+
+  @visibleForTesting
+  bool get usesMobileComposingRange => PlatformExtension.isMobile;
+
+  final ValueChanged<TextRange?>? onComposingRangeChanged;
+  TextRange? _composingTextRange;
+
   @override
-  TextRange? composingTextRange;
+  TextRange? get composingTextRange => _composingTextRange;
+
+  set composingTextRange(TextRange? range) {
+    if (_composingTextRange == range) {
+      return;
+    }
+    _composingTextRange = range;
+    onComposingRangeChanged?.call(range);
+  }
 
   @override
   bool get attached => _textInputConnection?.attached ?? false;
@@ -51,14 +70,23 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     bool willApply = true;
     for (final delta in formattedDeltas) {
       _updateComposing(delta);
-      if (delta is TextEditingDeltaInsertion) {
-        if (!(await onInsert(delta))) willApply = false;
-      } else if (delta is TextEditingDeltaDeletion) {
-        if (!(await onDelete(delta))) willApply = false;
-      } else if (delta is TextEditingDeltaReplacement) {
-        if (!(await onReplace(delta))) willApply = false;
-      } else if (delta is TextEditingDeltaNonTextUpdate) {
-        if (!(await onNonTextUpdate(delta))) willApply = false;
+      final menuObserver = selectionMenuInputObserver;
+      isApplyingSelectionMenuInput = menuObserver != null;
+      try {
+        final applied = switch (delta) {
+          TextEditingDeltaInsertion() => await onInsert(delta),
+          TextEditingDeltaDeletion() => await onDelete(delta),
+          TextEditingDeltaReplacement() => await onReplace(delta),
+          TextEditingDeltaNonTextUpdate() => await onNonTextUpdate(delta),
+          _ => true,
+        };
+        if (!applied) {
+          willApply = false;
+        } else if (menuObserver == selectionMenuInputObserver) {
+          menuObserver?.call(delta);
+        }
+      } finally {
+        isApplyingSelectionMenuInput = false;
       }
     }
 
@@ -72,17 +100,22 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   ) {
     final formattedValue = textEditingValue.format();
 
-    // On Windows, the IME (e.g. Korean / other CJK) owns the editing state
-    // while a composing region is active. Pushing `setEditingState` back to the
-    // engine mid-composition cancels/forks the composition and corrupts the
-    // text (jamo get scrambled / duplicated). The text input connection is
+    // On Windows and Linux, the IME (e.g. Korean / other CJK) owns the editing
+    // state while a composing region is active. Pushing `setEditingState` back
+    // to the engine mid-composition cancels/forks the composition and corrupts
+    // the text (jamo get scrambled / duplicated). The text input connection is
     // already attached at this point, so we simply skip re-attaching while a
     // composition is in progress and let the IME drive the state.
     final composing = composingTextRange;
-    if (PlatformExtension.isWindows &&
-        composing != null &&
-        composing.isValid &&
-        !composing.isCollapsed) {
+    final isComposing =
+        composing != null && composing.isValid && !composing.isCollapsed;
+    if (isComposing &&
+        (PlatformExtension.isWindows || PlatformExtension.isLinux) &&
+        (_textInputConnection?.attached ?? false)) {
+      AppFlowyEditorLog.input.debug(
+        'skip attaching the text editing value during a composition',
+      );
+
       return;
     }
 
@@ -172,7 +205,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     _textInputConnection
       ?..setEditableSizeAndTransform(size, transform)
       ..setCaretRect(rect)
-      ..setComposingRect(rect.translate(0, rect.height));
+      ..setComposingRect(rect);
   }
 
   @override
@@ -303,7 +336,11 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   }
 
   void _updateComposing(TextEditingDelta delta) {
-    if (delta is TextEditingDeltaNonTextUpdate) {
+    if (delta is TextEditingDeltaNonTextUpdate ||
+        usesMobileComposingRange ||
+        PlatformExtension.isMacOS) {
+      // IMEs can move the start at syllable or clause boundaries. Merging
+      // with the previous range can put committed text back into composition.
       composingTextRange = delta.composing;
     } else {
       composingTextRange = composingTextRange != null &&

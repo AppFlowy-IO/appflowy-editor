@@ -29,21 +29,44 @@ class KeyboardServiceWidget extends StatefulWidget {
   State<KeyboardServiceWidget> createState() => KeyboardServiceWidgetState();
 }
 
-@visibleForTesting
 class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     implements AppFlowyKeyboardService {
   late final SelectionGestureInterceptor interceptor;
   late final EditorState editorState = context.read<EditorState>();
-  late final TextInputService textInputService;
+  late final NonDeltaTextInputService textInputService;
+  KeyEventResult Function(KeyEvent)? selectionMenuKeyHandler;
   late final FocusNode focusNode;
 
   final List<AppFlowyKeyboardServiceInterceptor> interceptors = [];
+  // The document owns the composing node.
+  // ignore: dispose_fields
+  Node? _composingNode;
+
+  TextRange? composingRangeFor(Node node) => identical(node, _composingNode)
+      ? textInputService.composingTextRange
+      : null;
+
+  void _onComposingRangeChanged(TextRange? range) {
+    if (editorState.isDisposed) {
+      return;
+    }
+    final previousNode = _composingNode;
+    final selection = editorState.selection;
+    _composingNode = range != null &&
+            range.isValid &&
+            !range.isCollapsed &&
+            selection != null &&
+            selection.isSingle
+        ? editorState.getNodeAtPath(selection.start.path)
+        : null;
+    if (!identical(previousNode, _composingNode)) {
+      previousNode?.notify();
+    }
+    _composingNode?.notify();
+  }
 
   // previous selection
   Selection? previousSelection;
-
-  // use for IME only
-  bool enableIMEShortcuts = true;
 
   // use for hardware keyboard only
   bool enableKeyboardShortcuts = true;
@@ -57,7 +80,6 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     interceptor = SelectionGestureInterceptor(
       key: 'keyboard',
       canTap: (details) {
-        enableIMEShortcuts = true;
         focusNode.requestFocus();
         textInputService.close();
 
@@ -77,6 +99,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
   @override
   void dispose() {
+    _composingNode = null;
     textInputService.close();
     editorState.selectionNotifier.removeListener(_onSelectionChanged);
     editorState.service.selectionService.unregisterGestureInterceptor(
@@ -165,16 +188,21 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
   /// handle hardware keyboard
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    final menuHandler = selectionMenuKeyHandler;
+    if (menuHandler != null) {
+      return menuHandler(event);
+    }
+
     if (!enableKeyboardShortcuts) {
       return KeyEventResult.ignored;
     }
 
-    if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
-        !enableIMEShortcuts) {
-      if (textInputService.composingTextRange != TextRange.empty) {
-        return KeyEventResult.skipRemainingHandlers;
-      }
+    final composing = textInputService.composingTextRange;
+    if (composing != null && composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.skipRemainingHandlers;
+    }
 
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
 
@@ -211,8 +239,6 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
     // attach the delta text input service if needed
     final selection = editorState.selection;
-
-    enableIMEShortcuts = true;
 
     if (selection == null) {
       textInputService.close();
@@ -252,10 +278,6 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
               widget.contentInsertionConfiguration?.allowedMimeTypes ?? [],
         ),
       );
-      // disable shortcuts when the IME active
-      enableIMEShortcuts = textEditingValue.composing == TextRange.empty;
-    } else {
-      enableIMEShortcuts = true;
     }
   }
 
@@ -362,14 +384,20 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     }
   }
 
+  List<CharacterShortcutEvent> get _characterShortcutEvents =>
+      textInputService.selectionMenuInputObserver == null
+          ? widget.characterShortcutEvents
+          : const [];
+
   NonDeltaTextInputService buildTextInputService() {
     return NonDeltaTextInputService(
+      onComposingRangeChanged: _onComposingRangeChanged,
       onInsert: (insertion) async {
         for (final interceptor in interceptors) {
           final result = await interceptor.interceptInsert(
             insertion,
             editorState,
-            widget.characterShortcutEvents,
+            _characterShortcutEvents,
           );
           if (result) {
             AppFlowyEditorLog.input.info(
@@ -383,7 +411,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
         await onInsert(
           insertion,
           editorState,
-          widget.characterShortcutEvents,
+          _characterShortcutEvents,
         );
 
         return true;
@@ -415,7 +443,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           final result = await interceptor.interceptReplace(
             replacement,
             editorState,
-            widget.characterShortcutEvents,
+            _characterShortcutEvents,
           );
           if (result) {
             AppFlowyEditorLog.input.info(
@@ -429,7 +457,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
         await onReplace(
           replacement,
           editorState,
-          widget.characterShortcutEvents,
+          _characterShortcutEvents,
         );
 
         return true;
@@ -439,7 +467,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           final result = await interceptor.interceptNonTextUpdate(
             nonTextUpdate,
             editorState,
-            widget.characterShortcutEvents,
+            _characterShortcutEvents,
           );
           if (result) {
             AppFlowyEditorLog.input.info(
@@ -453,7 +481,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
         await onNonTextUpdate(
           nonTextUpdate,
           editorState,
-          widget.characterShortcutEvents,
+          _characterShortcutEvents,
         );
 
         return true;

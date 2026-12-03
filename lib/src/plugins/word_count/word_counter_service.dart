@@ -21,6 +21,35 @@ const _emptyCounters = Counters();
 ///
 final _wordRegex = RegExp(r"\S+");
 
+/// Matches a single Han ideograph.
+///
+/// Chinese and Japanese are written without spaces between words, so a
+/// whitespace separated token would swallow a whole sentence as one word.
+/// Every ideograph is therefore counted as its own word.
+final _hanRegex = RegExp(
+  r'[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]'
+  r'|[\u{20000}-\u{2A6DF}\u{2F800}-\u{2FA1F}]',
+  unicode: true,
+);
+
+/// Matches a single kana character.
+///
+/// Japanese mixes kana and kanji inside the same word, so both are counted
+/// per character, the same way Chinese is counted.
+final _kanaRegex = RegExp(
+  r'[\u3040-\u309F\u30A0-\u30FA\u30FC-\u30FF\u31F0-\u31FF\uFF66-\uFF9D]'
+  r'|[\u{1B000}-\u{1B16F}]',
+  unicode: true,
+);
+
+/// Matches CJK punctuation.
+///
+/// It separates words, but is never counted as one.
+final _cjkPunctuationRegex = RegExp(
+  r'[\u3000-\u303F\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF60]',
+  unicode: true,
+);
+
 /// Used by the [WordCountService] to contain
 /// count statistics in eg. a [Document] or in
 /// the current [Selection].
@@ -279,7 +308,20 @@ class WordCountService with ChangeNotifier {
     return Counters(wordCount: wCount, charCount: cCount);
   }
 
-  int _wordsInString(String delta) => _wordRegex.allMatches(delta).length;
+  int _wordsInString(String text) {
+    final cjkCharacters =
+        _hanRegex.allMatches(text).length + _kanaRegex.allMatches(text).length;
+
+    // Remove the CJK characters and the CJK punctuation, so that the remaining
+    // text can be counted as whitespace separated words. Korean is written
+    // with spaces between the words, so it is counted that way.
+    final rest = text
+        .replaceAll(_hanRegex, ' ')
+        .replaceAll(_kanaRegex, ' ')
+        .replaceAll(_cjkPunctuationRegex, ' ');
+
+    return cjkCharacters + _wordRegex.allMatches(rest).length;
+  }
 
   String _toPlainText(Node node) => node.delta?.toPlainText() ?? '';
 }
