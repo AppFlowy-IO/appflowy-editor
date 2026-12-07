@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:appflowy_editor/src/flutter/scrollable_helpers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide EdgeDraggingAutoScroller;
 
 abstract class AutoScrollerService {
@@ -76,6 +77,48 @@ class AutoScroller extends EdgeDraggingAutoScroller
       dragTarget,
       duration: duration,
     );
+  }
+
+  /// Reveals an editing caret within the part of the editor above the keyboard.
+  /// A centered selection margin can be wider than that viewport after rotation.
+  /// A single bounded movement avoids alternating between its opposing edges.
+  void revealCaret(Offset caret, {required double edgeOffset}) {
+    final position = scrollable.position;
+    final box = scrollable.context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !position.hasContentDimensions) {
+      return;
+    }
+    final viewport = resolveViewportRect(
+      MatrixUtils.transformRect(
+        box.getTransformTo(null),
+        Offset.zero & box.size,
+      ),
+    );
+    if (viewport.isEmpty) {
+      return;
+    }
+
+    final vertical = position.axis == Axis.vertical;
+    final start = vertical ? viewport.top : viewport.left;
+    final end = vertical ? viewport.bottom : viewport.right;
+    final coordinate = vertical ? caret.dy : caret.dx;
+    final margin = edgeOffset / 2;
+    final visibleCoordinate = end - start <= edgeOffset
+        ? start + (end - start) / 2
+        : coordinate.clamp(start + margin, end - margin);
+    final delta = coordinate - visibleCoordinate;
+    if (delta.abs() <= precisionErrorTolerance) {
+      return;
+    }
+
+    final scrollDelta =
+        axisDirectionIsReversed(position.axisDirection) ? -delta : delta;
+    final target = (position.pixels + scrollDelta)
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    if ((target - position.pixels).abs() > precisionErrorTolerance) {
+      position.jumpTo(target);
+      onScrollViewScrolled?.call();
+    }
   }
 
   @override

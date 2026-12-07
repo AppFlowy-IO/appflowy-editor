@@ -25,6 +25,14 @@ class KeyboardServiceWidget extends StatefulWidget {
   final List<CharacterShortcutEvent> characterShortcutEvents;
   final Widget child;
 
+  /// Whether this editor currently owns an attached platform input connection.
+  static bool hasAttachedInput(EditorState editorState) {
+    final keyboard = editorState.service.keyboardService;
+
+    return keyboard is KeyboardServiceWidgetState &&
+        keyboard.textInputService.attached;
+  }
+
   @override
   State<KeyboardServiceWidget> createState() => KeyboardServiceWidgetState();
 }
