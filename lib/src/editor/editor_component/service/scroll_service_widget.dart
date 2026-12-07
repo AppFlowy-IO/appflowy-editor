@@ -35,6 +35,7 @@ class _ScrollServiceWidgetState extends State<ScrollServiceWidget>
   late ScrollController scrollController = ScrollController();
 
   Selection? lastSelection;
+  double? _viewportDimension;
 
   @override
   void initState() {
@@ -53,15 +54,18 @@ class _ScrollServiceWidgetState extends State<ScrollServiceWidget>
   Widget build(BuildContext context) {
     return Provider.value(
       value: widget.editorScrollController,
-      child: Builder(
-        builder: (context) {
-          if (PlatformExtension.isDesktopOrWeb) {
-            return _buildDesktopScrollService(context);
-          } else if (PlatformExtension.isMobile) {
-            return _buildMobileScrollService(context);
-          }
-          throw UnimplementedError();
-        },
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onScrollMetricsChanged,
+        child: Builder(
+          builder: (context) {
+            if (PlatformExtension.isDesktopOrWeb) {
+              return _buildDesktopScrollService(context);
+            } else if (PlatformExtension.isMobile) {
+              return _buildMobileScrollService(context);
+            }
+            throw UnimplementedError();
+          },
+        ),
       ),
     );
   }
@@ -82,6 +86,29 @@ class _ScrollServiceWidgetState extends State<ScrollServiceWidget>
       key: _forwardKey,
       child: widget.child,
     );
+  }
+
+  bool _onScrollMetricsChanged(ScrollMetricsNotification notification) {
+    if (notification.context !=
+        editorState.scrollableState?.notificationContext) {
+      return false;
+    }
+    final previous = _viewportDimension;
+    _viewportDimension = notification.metrics.viewportDimension;
+    final selection = editorState.selection;
+    final keyboard = editorState.service.keyboardService;
+    if (previous != null &&
+        previous != _viewportDimension &&
+        selection != null &&
+        selection.isCollapsed &&
+        View.of(context).viewInsets.bottom > 0 &&
+        keyboard is KeyboardServiceWidgetState &&
+        keyboard.textInputService.attached) {
+      // Flutter emits this after layout. Rotation can move a focused paragraph
+      // behind the keyboard without changing the document or its selection.
+      _revealSelection(selection);
+    }
+    return false;
   }
 
   void _onSelectionChanged() {
