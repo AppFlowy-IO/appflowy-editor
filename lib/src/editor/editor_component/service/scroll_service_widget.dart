@@ -96,14 +96,12 @@ class _ScrollServiceWidgetState extends State<ScrollServiceWidget>
     final previous = _viewportDimension;
     _viewportDimension = notification.metrics.viewportDimension;
     final selection = editorState.selection;
-    final keyboard = editorState.service.keyboardService;
     if (previous != null &&
         previous != _viewportDimension &&
         selection != null &&
         selection.isCollapsed &&
         View.of(context).viewInsets.bottom > 0 &&
-        keyboard is KeyboardServiceWidgetState &&
-        keyboard.textInputService.attached) {
+        KeyboardServiceWidget.hasAttachedInput(editorState)) {
       // Flutter emits this after layout. Rotation can move a focused paragraph
       // behind the keyboard without changing the document or its selection.
       _revealSelection(selection);

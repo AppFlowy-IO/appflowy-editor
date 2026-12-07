@@ -71,10 +71,12 @@ void main() {
   testWidgets('rotation does not follow a remotely rebased selection',
       (tester) async {
     final state = await focusParagraphInPortrait(tester);
-    unawaited(state.updateSelectionWithReason(
-      Selection.collapsed(Position(path: [0], offset: 2)),
-      reason: SelectionUpdateReason.remote,
-    ));
+    unawaited(
+      state.updateSelectionWithReason(
+        Selection.collapsed(Position(path: [0], offset: 2)),
+        reason: SelectionUpdateReason.remote,
+      ),
+    );
     await rotateWithKeyboardOpen(tester);
     expect(state.selectionRects().single.top, greaterThan(95));
     await settleSelection(tester);
@@ -95,11 +97,11 @@ void main() {
       AppFlowyEditor(
         editorState: state,
         autoFocus: true,
-        autoScrollEdgeOffset: appFlowyEditorAutoScrollEdgeOffset,
         header: const SizedBox(height: 30),
         footer: const SizedBox(height: 400),
       ),
     );
+    expect(state.autoScrollEdgeOffset, appFlowyEditorAutoScrollEdgeOffset);
     state.selectionService
         .updateSelection(Selection.collapsed(Position(path: [0], offset: 4)));
     await settleSelection(tester);
