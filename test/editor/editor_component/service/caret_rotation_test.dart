@@ -37,6 +37,7 @@ void main() {
     await settleSelection(tester);
     expect(state.selection, isNotNull);
     expect(state.selectionRects().single.top, greaterThan(95));
+
     return state;
   }
 

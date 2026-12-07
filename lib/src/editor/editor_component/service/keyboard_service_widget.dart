@@ -28,6 +28,7 @@ class KeyboardServiceWidget extends StatefulWidget {
   /// Whether this editor currently owns an attached platform input connection.
   static bool hasAttachedInput(EditorState editorState) {
     final keyboard = editorState.service.keyboardService;
+
     return keyboard is KeyboardServiceWidgetState &&
         keyboard.textInputService.attached;
   }

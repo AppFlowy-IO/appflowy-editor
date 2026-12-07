@@ -106,6 +106,7 @@ class _ScrollServiceWidgetState extends State<ScrollServiceWidget>
       // behind the keyboard without changing the document or its selection.
       _revealSelection(selection);
     }
+
     return false;
   }
 
