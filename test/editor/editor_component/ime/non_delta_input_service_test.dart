@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:appflowy_editor/src/editor/editor_component/service/ime/non_delta_input_service.dart';
+import 'package:appflowy_editor/src/editor/util/platform_extension.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,136 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('NonDeltaTextInputService', () {
+    test('preserves the mobile IME range when a new syllable starts', () async {
+      final service = _MobileTextInputService();
+      await service.apply([
+        const TextEditingDeltaInsertion(
+          oldText: ' ',
+          textInserted: '반',
+          insertionOffset: 1,
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 1, end: 2),
+        ),
+      ]);
+      expect(service.composingTextRange, const TextRange(start: 0, end: 1));
+
+      await service.apply([
+        const TextEditingDeltaInsertion(
+          oldText: ' 반',
+          textInserted: 'ㄱ',
+          insertionOffset: 2,
+          selection: TextSelection.collapsed(offset: 3),
+          composing: TextRange(start: 2, end: 3),
+        ),
+      ]);
+      expect(service.composingTextRange, const TextRange(start: 1, end: 2));
+
+      await service.apply([
+        const TextEditingDeltaNonTextUpdate(
+          oldText: ' 반ㄱ',
+          selection: TextSelection.collapsed(offset: 3),
+          composing: TextRange.empty,
+        ),
+      ]);
+      expect(service.composingTextRange, TextRange.empty);
+    });
+
+    testWidgets('sends the unshifted caret rect for marked text',
+        (tester) async {
+      final service = NonDeltaTextInputService(
+        onInsert: (_) async => true,
+        onDelete: (_) async => true,
+        onReplace: (_) async => true,
+        onNonTextUpdate: (_) async => true,
+        onPerformAction: (_) async {},
+      );
+      addTearDown(service.close);
+      service.attach(
+        const TextEditingValue(selection: TextSelection.collapsed(offset: 0)),
+        const TextInputConfiguration(),
+      );
+      const caret = Rect.fromLTWH(12, 20, 2, 18);
+      service.updateCaretPosition(
+        const Size(120, 90),
+        Matrix4.identity(),
+        caret,
+      );
+
+      final markedRect = tester.testTextInput.log.lastWhere(
+        (call) => call.method == 'TextInput.setMarkedTextRect',
+      );
+      expect(markedRect.arguments, {
+        'x': caret.left,
+        'y': caret.top,
+        'width': caret.width,
+        'height': caret.height,
+      });
+    });
+
+    testWidgets(
+      'does not push the editing state while composing',
+      (tester) async {
+        final service = NonDeltaTextInputService(
+          onInsert: (_) async => true,
+          onDelete: (_) async => true,
+          onReplace: (_) async => true,
+          onNonTextUpdate: (_) async => true,
+          onPerformAction: (_) async {},
+        );
+        addTearDown(service.close);
+
+        // The editor sends the document text, the service adds the leading space.
+        service.attach(
+          const TextEditingValue(selection: TextSelection.collapsed(offset: 0)),
+          const TextInputConfiguration(),
+        );
+
+        // The IME reports a preedit, the composition is now active.
+        service.updateEditingValue(
+          const TextEditingValue(
+            text: ' ni',
+            selection: TextSelection.collapsed(offset: 3),
+            composing: TextRange(start: 1, end: 3),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(service.composingTextRange, const TextRange(start: 0, end: 2));
+
+        int setEditingStateCalls() => tester.testTextInput.log
+            .where((call) => call.method == 'TextInput.setEditingState')
+            .length;
+
+        // The document and the editing value disagree, e.g. because the IME
+        // keeps the preedit out of the editing value.
+        final callsBefore = setEditingStateCalls();
+        service.attach(
+          const TextEditingValue(
+            text: '你好',
+            selection: TextSelection.collapsed(offset: 2),
+            composing: TextRange(start: 0, end: 2),
+          ),
+          const TextInputConfiguration(),
+        );
+        expect(
+          setEditingStateCalls(),
+          callsBefore,
+          reason: 'the editing state must not be pushed during a composition',
+        );
+
+        // Once the composition is over, the editing state is pushed again.
+        service.clearComposingTextRange();
+        service.attach(
+          const TextEditingValue(
+            text: '你好',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+          const TextInputConfiguration(),
+        );
+        expect(setEditingStateCalls(), greaterThan(callsBefore));
+      },
+      skip: !(PlatformExtension.isWindows || PlatformExtension.isLinux),
+    );
+
     test('actions', () {
       bool onInsert = false,
           onDelete = false,
@@ -216,4 +347,18 @@ void main() {
     final currentSelection = inputService.currentTextEditingValue?.selection;
     assert(currentSelection?.baseOffset == 100);
   });
+}
+
+class _MobileTextInputService extends NonDeltaTextInputService {
+  _MobileTextInputService()
+      : super(
+          onInsert: (_) async => true,
+          onDelete: (_) async => true,
+          onReplace: (_) async => true,
+          onNonTextUpdate: (_) async => true,
+          onPerformAction: (_) async {},
+        );
+
+  @override
+  bool get usesMobileComposingRange => true;
 }
