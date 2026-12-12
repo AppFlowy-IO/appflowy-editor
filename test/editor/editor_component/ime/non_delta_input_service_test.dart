@@ -11,7 +11,13 @@ void main() {
 
   group('NonDeltaTextInputService', () {
     test('preserves the mobile IME range when a new syllable starts', () async {
-      final service = _MobileTextInputService();
+      final service = NonDeltaTextInputService(
+        onInsert: (_) async => true,
+        onDelete: (_) async => true,
+        onReplace: (_) async => true,
+        onNonTextUpdate: (_) async => true,
+        onPerformAction: (_) async {},
+      );
       await service.apply([
         const TextEditingDeltaInsertion(
           oldText: ' ',
@@ -347,18 +353,4 @@ void main() {
     final currentSelection = inputService.currentTextEditingValue?.selection;
     assert(currentSelection?.baseOffset == 100);
   });
-}
-
-class _MobileTextInputService extends NonDeltaTextInputService {
-  _MobileTextInputService()
-      : super(
-          onInsert: (_) async => true,
-          onDelete: (_) async => true,
-          onReplace: (_) async => true,
-          onNonTextUpdate: (_) async => true,
-          onPerformAction: (_) async {},
-        );
-
-  @override
-  bool get usesMobileComposingRange => true;
 }

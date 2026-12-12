@@ -251,9 +251,10 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     if (selection == null) {
       textInputService.close();
     } else {
+      _syncComposingNode(selection);
       // For the deletion, we should attach the text input service immediately.
       _attachTextInputService(selection);
-      _updateCaretPosition(selection);
+      _scheduleCaretUpdate();
 
       if (editorState.selectionUpdateReason == SelectionUpdateReason.uiEvent) {
         focusNode.requestFocus();
@@ -266,6 +267,27 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     }
 
     previousSelection = selection;
+  }
+
+  void _syncComposingNode(Selection selection) {
+    final range = textInputService.composingTextRange;
+    if (range == null || !range.isValid || range.isCollapsed) {
+      return;
+    }
+
+    // A replacement across blocks only has a composing node after
+    // the transaction has merged the selection into one paragraph.
+    if (_composingNode == null && selection.isSingle) {
+      _onComposingRangeChanged(range);
+    } else if (!selection.isSingle ||
+        !identical(
+          _composingNode,
+          editorState.getNodeAtPath(selection.start.path),
+        )) {
+      // Range offsets are local to a block. A move to another block must
+      // allow its editing value to reach the IME.
+      textInputService.clearComposingTextRange();
+    }
   }
 
   void _attachTextInputService(Selection selection) {
@@ -368,7 +390,23 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     }
   }
 
-  // only verify on macOS.
+  bool _caretUpdateScheduled = false;
+
+  void _scheduleCaretUpdate() {
+    if (_caretUpdateScheduled) {
+      return;
+    }
+    // Transactions publish the selection before the paragraph lays out the
+    // new text. Read the latest selection and caret together after layout.
+    _caretUpdateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _caretUpdateScheduled = false;
+      if (mounted && !editorState.isDisposed && textInputService.attached) {
+        _updateCaretPosition(editorState.selection);
+      }
+    });
+  }
+
   void _updateCaretPosition(Selection? selection) {
     if (selection == null || !selection.isCollapsed) {
       return;
