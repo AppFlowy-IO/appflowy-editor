@@ -52,7 +52,8 @@ flutter test --no-pub --reporter expanded --dart-define="CJK_FRAMES=$out/frames"
   test/new/service/ime/cjk_replay_test.dart >"$out/test.log" 2>&1 || status=$?
 grep '^..:.. ' "$out/test.log" || cat "$out/test.log"
 
-for number in {1..17}; do
+cases=30
+for ((number = 1; number <= cases; number++)); do
   id=$(printf '%02d' "$number")
   if [[ ! -f "$out/frames/$id/02.png" ]]; then
     echo "Missing recording for case $id. See $out/test.log" >&2
@@ -71,5 +72,5 @@ for number in {1..17}; do
 done
 ffmpeg -nostdin -loglevel error -f concat -i "$out/clips.txt" \
   -c copy -movflags +faststart "$out/all.mp4"
-echo "Saved 17 clips, GIF previews and all.mp4 in $out (Flutter test exit code $status)."
+echo "Saved $cases clips, GIF previews and all.mp4 in $out (Flutter test exit code $status)."
 exit "$status"

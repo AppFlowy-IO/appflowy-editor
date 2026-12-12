@@ -19,6 +19,8 @@ void main() {
   _underlineTests();
   _wordCountTests();
   _selectionTimingTest();
+  _compositionTransitions();
+  _menuTransitions();
 }
 
 void _compositionTests() {
@@ -135,7 +137,7 @@ void _menuTests() {
       expect(r.editor.selection, Selection.single(path: [0], startOffset: 0));
       expect(r.marked, isFalse);
     },
-    chinese: true,
+    locale: const Locale('zh', 'CN'),
   );
 
   _replay(
@@ -157,7 +159,7 @@ void _menuTests() {
       expect(find.byType(SelectionMenuItemWidget), findsWidgets);
       expect(visible, isFalse);
     },
-    chinese: true,
+    locale: const Locale('zh', 'CN'),
   );
 
   _replay(
@@ -213,7 +215,7 @@ void _menuTests() {
       expect(r.keyboard.selectionMenuKeyHandler, isNull);
       expect(r.input.selectionMenuInputObserver, isNull);
     },
-    chinese: true,
+    locale: const Locale('zh', 'CN'),
   );
 }
 
@@ -280,6 +282,9 @@ void _wordCountTests() {
     ('13', 'Adjacent Extension C ideographs', '\u{2A700}\u{2A701}', 2),
     ('14', 'Decomposed kana', 'か\u3099', 1),
     ('17', 'Precomposed kana', 'が', 1),
+    ('23', 'Ideographic zero in a year', '二〇二六年', 5),
+    ('24', 'Halfwidth kana with a voicing mark', 'ﾊﾟﾝ', 2),
+    ('25', 'Fullwidth kana control', 'パン', 2),
   ]) {
     _replay(
       id,
@@ -312,6 +317,42 @@ void _wordCountTests() {
       initial: sample,
     );
   }
+
+  _replay(
+    '26',
+    'Mixed selection across two paragraphs',
+    'Eight document words. Select 世界 and 東京 for four, then clear the count.',
+    (r) async {
+      final service = WordCountService(
+        editorState: r.editor.editorState,
+        debounceDuration: Duration.zero,
+      )..register();
+      addTearDown(service.dispose);
+      final doc = service.documentCounters.wordCount;
+      await r.editor.updateSelection(
+        Selection(
+          start: Position(path: [0], offset: 3),
+          end: Position(path: [1], offset: 2),
+        ),
+      );
+      final selected = service.selectionCounters.wordCount;
+      await r.step(
+        'Select the last two and first two ideographs',
+        detail: 'Document   $doc\nSelection   $selected',
+      );
+      await r.editor
+          .updateSelection(Selection.single(path: [1], startOffset: 2));
+      final cleared = service.selectionCounters.wordCount;
+      await r.step(
+        'Collapse the selection',
+        detail:
+            'Document   $doc\nSelected   $selected     Collapsed   $cleared',
+      );
+      expect((doc, selected, cleared), (8, 4, 0));
+    },
+    initial: 'Hi你世界',
+    next: '東京にGo',
+  );
 }
 
 void _selectionTimingTest() {
@@ -352,6 +393,250 @@ void _selectionTimingTest() {
   );
 }
 
+class _RejectCommit extends AppFlowyKeyboardServiceInterceptor {
+  @override
+  Future<bool> interceptReplace(
+    TextEditingDeltaReplacement replacement,
+    EditorState editorState,
+    List<CharacterShortcutEvent> characterShortcutEvents,
+  ) async =>
+      true;
+}
+
+void _compositionTransitions() {
+  _replay(
+    '18',
+    'Rejected candidate confirmation',
+    'Keep ni marked. The editor leaves Backspace to the IME.',
+    (r) async {
+      await r.edit('ni', start: 0);
+      await r.step('Compose ni');
+      expect(r.marked, isTrue);
+      final interceptor = _RejectCommit();
+      r.keyboard.registerInterceptor(interceptor);
+      try {
+        await r.edit('你');
+      } finally {
+        r.keyboard.unregisterInterceptor(interceptor);
+      }
+      await r.step('Reject the replacement of ni with 你');
+      expect(r.text, 'ni');
+      final marked = r.marked;
+      await r.key(LogicalKeyboardKey.backspace);
+      expect((r.text, marked), ('ni', true));
+    },
+  );
+
+  _replay(
+    '19',
+    'Cancel between two letters',
+    'Keep AB, clear the underline and let Right move the caret to offset 2.',
+    (r) async {
+      await r.edit('AshiB', start: 1, end: 4, caret: 1);
+      await r.step('Compose shi with the caret on the left');
+      expect(r.marked, isTrue);
+      await r.edit('AB', caret: 1);
+      await r.step('Cancel and remove only the composing text');
+      expect(r.editor.selection!.end.offset, 1);
+      expect(r.marked, isFalse);
+      await r.key(LogicalKeyboardKey.arrowRight);
+      expect(r.text, 'AB');
+      expect(r.editor.selection!.end.offset, 2);
+    },
+    initial: 'AB',
+    offset: 1,
+  );
+
+  _replay(
+    '20',
+    'Confirm part of a candidate',
+    'Only hao stays marked after confirming 你. The final text is 你好.',
+    (r) async {
+      await r.edit('nihao', start: 0);
+      await r.step('Compose nihao');
+      await r.edit('你hao', start: 1);
+      final range = r.input.composingTextRange;
+      await r.step('Confirm 你 and keep composing hao');
+      expect(r.text, '你hao');
+      await r.edit('你好');
+      await r.step(
+        'Confirm the remaining text',
+        detail:
+            'Interim range   ${range?.start}–${range?.end}\nFinal text   ${r.text}',
+      );
+      expect(r.text, '你好');
+      expect(r.marked, isFalse);
+      expect(range, const TextRange(start: 1, end: 4));
+    },
+  );
+
+  _replay(
+    '21',
+    'Candidate rectangle after typing',
+    'The marked rectangle tracks the rendered caret within half a pixel.',
+    (r) async {
+      final log = r.tester.testTextInput.log;
+      log.clear();
+      await r.edit('ni', start: 0);
+      await r.step('Compose ni');
+      await r.edit('nihao', start: 0);
+      final caret = r.node.selectable!.getCursorRectInPosition(
+        r.editor.selection!.end,
+        shiftWithBaseOffset: true,
+      )!;
+      final message =
+          log.lastWhere((call) => call.method == 'TextInput.setMarkedTextRect');
+      final x = message.arguments['x'] as double;
+      final y = message.arguments['y'] as double;
+      await r.step(
+        'Extend to nihao and compare positions after layout',
+        detail:
+            'Sent x   ${x.toStringAsFixed(1)}\nCaret x   ${caret.left.toStringAsFixed(1)}',
+      );
+      expect(x, closeTo(caret.left, 0.5));
+      expect(y, closeTo(caret.top, 0.5));
+    },
+  );
+
+  _replay(
+    '30',
+    'Replace a candidate with a literal slash',
+    'Only / is marked. No slash menu opens during composition.',
+    (r) async {
+      await r.edit('ni', start: 0);
+      await r.step('Compose ni');
+      await r.edit('/', start: 0);
+      await r.step(
+        'Replace ni with / while still composing',
+        detail: 'Document    ${r.text}',
+      );
+      expect(r.text, '/');
+      expect(r.marked, isTrue);
+      expect(find.byType(SelectionMenuWidget), findsNothing);
+    },
+  );
+}
+
+void _menuTransitions() {
+  _replay(
+    '22',
+    'Korean search with no matches',
+    'Show 결과 없음, then recover and insert 제목1.',
+    (r) async {
+      await r.openMenu();
+      await r.edit('/ㅈ', start: 1);
+      final label = AppFlowyEditorLocalizations.current.noFindResult;
+      final localized = find.text(label).evaluate().isNotEmpty;
+      await r.step('Compose the initial consonant ㅈ');
+      expect(find.byType(SelectionMenuItemWidget), findsNothing);
+      await r.edit('/제목1', start: 1);
+      await r.step('Complete the Korean heading query');
+      expect(find.text('제목1'), findsOneWidget);
+      await r.edit('/제목1');
+      await r.tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await r.tester.pumpAndSettle();
+      await r.step(
+        'Confirm and choose the heading',
+        detail: 'Empty results in Korean    ${localized ? "Yes" : "No"}',
+      );
+      expect(r.node.type, HeadingBlockKeys.type);
+      expect(r.node.attributes[HeadingBlockKeys.level], 1);
+      expect(r.text, isEmpty);
+      expect(localized, isTrue, reason: 'Expected $label');
+    },
+    locale: const Locale('ko', 'KR'),
+  );
+
+  _replay(
+    '27',
+    'Enter immediately after Escape',
+    'The dismissed menu cannot run a heading command. Keep /h1.',
+    (r) async {
+      await r.openMenu();
+      await r.edit('/h1');
+      await r.step('Filter to heading 1');
+      expect(find.byType(SelectionMenuItemWidget), findsOneWidget);
+      await r.tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await r.tester.idle();
+      await r.tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await r.tester.pumpAndSettle();
+      await r.step('Send Escape and Enter before the next frame');
+      expect(find.byType(SelectionMenuWidget), findsNothing);
+      expect(r.node.type, ParagraphBlockKeys.type);
+      expect(r.text, '/h1');
+    },
+  );
+
+  _replay(
+    '28',
+    'Confirm a pending command twice',
+    'The selected command runs only once while it is pending.',
+    (r) async {
+      final pending = Completer<void>();
+      var calls = 0;
+      final item = SelectionMenuItem(
+        getName: () => 'Async command',
+        icon: (_, __, ___) => const SizedBox.shrink(),
+        keywords: const ['async'],
+        handler: (_, __, ___) async {
+          calls++;
+          await pending.future;
+        },
+      );
+      await customSlashCommand([item]).handler(r.editor.editorState);
+      await r.tester.pumpAndSettle();
+      await r.step('Open a menu with one async command');
+      try {
+        for (var i = 1; i <= 2; i++) {
+          await r.tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await r.tester.pumpAndSettle();
+          await r.step(
+            'Press Enter ($i of 2)',
+            detail: 'Invocations    $calls',
+          );
+        }
+      } finally {
+        pending.complete();
+        await r.tester.pumpAndSettle();
+      }
+      await r.step(
+        'Allow the command to finish',
+        detail: 'Invocations    $calls',
+      );
+      expect(calls, 1);
+      expect(find.byType(SelectionMenuWidget), findsNothing);
+    },
+  );
+
+  _replay(
+    '29',
+    'Recover after three unmatched updates',
+    'Select the only remaining heading and resume typing in it.',
+    (r) async {
+      await r.openMenu();
+      await r.key(LogicalKeyboardKey.arrowDown);
+      for (final query in ['/xz', '/xzz', '/xzzz']) {
+        await r.edit(query, start: 1);
+        await r.step('Compose $query');
+        expect(find.byType(SelectionMenuWidget), findsOneWidget);
+        expect(find.byType(SelectionMenuItemWidget), findsNothing);
+      }
+      await r.edit('/h1');
+      await r.step('Commit a single matching command');
+      expect(find.byType(SelectionMenuItemWidget), findsOneWidget);
+      await r.key(LogicalKeyboardKey.enter);
+      expect(find.byType(SelectionMenuWidget), findsNothing);
+      expect(r.keyboard.focusNode.hasFocus, isTrue);
+      expect(r.input.attached, isTrue);
+      await r.edit('Title');
+      await r.step('Type into the new heading');
+      expect(r.node.type, HeadingBlockKeys.type);
+      expect(r.node.attributes[HeadingBlockKeys.level], 1);
+      expect(r.text, 'Title');
+    },
+  );
+}
+
 final _underline = find.byWidgetPredicate(
   (widget) =>
       widget is CustomPaint &&
@@ -377,7 +662,7 @@ void _replay(
   String initial = '',
   int offset = 0,
   String? next,
-  bool chinese = false,
+  Locale locale = const Locale('en'),
 }) {
   testWidgets('$id $title', (tester) async {
     final editor = tester.editor..addParagraph(initialText: initial);
@@ -388,7 +673,7 @@ void _replay(
         ? CjkRecording(tester, editor, id, title, expected)
         : null;
     await editor.startTesting(
-      locale: chinese ? const Locale('zh', 'CN') : const Locale('en'),
+      locale: locale,
       desktopStyle: recording?.style,
     );
     await editor

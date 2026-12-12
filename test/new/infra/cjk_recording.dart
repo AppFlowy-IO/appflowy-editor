@@ -49,6 +49,7 @@ class CjkRecording {
   int _index = 0;
   String _action = '';
   String? _detail;
+  bool _hasShownMenu = false;
 
   Future<void> capture(String action, String? detail) async {
     _action = action;
@@ -68,6 +69,7 @@ class CjkRecording {
         : editor.documentRootLen > 1
             ? const Rect.fromLTWH(80, 0, 320, 92)
             : const Rect.fromLTWH(85, 0, 200, 50);
+    _hasShownMenu |= menu;
     final observed = _observed(menu);
     final frame = (++_index).toString().padLeft(2, '0');
     final path = '$_frames/$id/$frame.png';
@@ -130,13 +132,14 @@ class CjkRecording {
 
     return [
       if (_detail != null) _detail!,
-      if (menu || ['05', '06', '07', '15'].contains(id))
-        'Menu    ${menu ? "Open" : "Closed"}',
+      if (_hasShownMenu) 'Menu    ${menu ? "Open" : "Closed"}',
       if (_detail == null || menu) 'Caret    $caret',
       if (_detail == null)
         'Marked    ${marked.isEmpty ? "None" : marked.join(", ")}',
-      if (id == '08') 'Input    ${input.attached ? "Attached" : "Detached"}',
-      if (id == '05') 'Block length    ${nodes.first.delta?.length}',
+      if (!menu && _detail == null)
+        'Input    ${input.attached ? "Attached" : "Detached"}',
+      if (nodes.first.type == HeadingBlockKeys.type)
+        'Block length    ${nodes.first.delta?.length}',
     ].join('\n');
   }
 
