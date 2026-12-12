@@ -270,8 +270,9 @@ class EditorState {
   ///
   /// Use the method [updateToggledStyle] to update key-value pairs
   ///
-  /// NOTES: It only works once;
-  ///   after the selection is changed, the toggled style will be cleared.
+  /// NOTES: Changing the selection clears the toggled style. Typing at the
+  ///   caret keeps the toggled styles that slicing does not carry to the next
+  ///   character, such as inline code.
   UnmodifiableMapView<String, dynamic> get toggledStyle =>
       UnmodifiableMapView<String, dynamic>(_toggledStyle);
   final _toggledStyle = Attributes();
