@@ -52,7 +52,7 @@ flutter test --no-pub --reporter expanded --dart-define="CJK_FRAMES=$out/frames"
   test/new/service/ime/cjk_replay_test.dart >"$out/test.log" 2>&1 || status=$?
 grep '^..:.. ' "$out/test.log" || cat "$out/test.log"
 
-cases=30
+cases=33
 for ((number = 1; number <= cases; number++)); do
   id=$(printf '%02d' "$number")
   if [[ ! -f "$out/frames/$id/02.png" ]]; then

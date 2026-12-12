@@ -21,6 +21,77 @@ void main() {
   _selectionTimingTest();
   _compositionTransitions();
   _menuTransitions();
+  _insertionAndMenuBoundaries();
+}
+
+void _insertionAndMenuBoundaries() {
+  _replay(
+    '31',
+    'Repeated text with a bold insertion',
+    'Keep ababab with only the inserted ba in bold at offsets 1–3.',
+    (r) async {
+      r.editor.editorState.updateToggledStyle(AppFlowyRichTextKeys.bold, true);
+      await r.step('Enable bold between a and bab');
+      await r.edit('ababab', caret: 3);
+      final runs = r.node.delta!.toJson();
+      await r.step(
+        'Insert ba at offset 1',
+        detail: 'Text    ${r.text}\nCaret    ${r.editor.selection!.end.offset}',
+      );
+      expect(runs, [
+        {'insert': 'a'},
+        {
+          'insert': 'ba',
+          'attributes': {AppFlowyRichTextKeys.bold: true},
+        },
+        {'insert': 'bab'},
+      ]);
+      expect(r.editor.selection!.end.offset, 3);
+    },
+    initial: 'abab',
+    offset: 1,
+  );
+
+  for (final move in [true, false]) {
+    _replay(
+      move ? '32' : '33',
+      move
+          ? 'Leave the block before the menu opens'
+          : 'Erase the slash before the menu opens',
+      'Keep the menu closed and release both keyboard and input handlers.',
+      (r) async {
+        r.tester.testTextInput.enterText(' /');
+        await r.tester.idle();
+        expect(r.text, '/');
+        // No frame between typing the slash and invalidating the query.
+        if (move) {
+          r.editor.editorState.selectionService.updateSelection(
+            Selection.single(path: [1], startOffset: 1),
+          );
+        } else {
+          r.tester.testTextInput.enterText(' ');
+        }
+        await r.tester.pumpAndSettle();
+        final open = find.byType(SelectionMenuWidget).evaluate().isNotEmpty;
+        await r.step(
+          move
+              ? 'Type / then move to block 2 in the same frame'
+              : 'Type / then erase it in the same frame',
+          detail:
+              'Key handler    ${r.keyboard.selectionMenuKeyHandler == null ? "Released" : "Attached"}',
+        );
+        expect(r.text, move ? '/' : '');
+        expect(
+          r.editor.selection,
+          Selection.single(path: [move ? 1 : 0], startOffset: move ? 1 : 0),
+        );
+        expect(open, isFalse);
+        expect(r.keyboard.selectionMenuKeyHandler, isNull);
+        expect(r.input.selectionMenuInputObserver, isNull);
+      },
+      next: move ? 'AB' : null,
+    );
+  }
 }
 
 void _compositionTests() {
