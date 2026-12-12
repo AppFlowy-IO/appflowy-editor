@@ -78,14 +78,41 @@ Future<void> onInsert(
     ),
   );
 
+  final toggledStyle = Map<String, dynamic>.of(editorState.toggledStyle);
   final transaction = editorState.transaction
     ..insertText(
       node,
       selection.startIndex,
       textInserted,
-      toggledAttributes: editorState.toggledStyle,
+      toggledAttributes: toggledStyle,
       sliceAttributes: editorState.sliceUpcomingAttributes,
     )
     ..afterSelection = afterSelection;
   await editorState.apply(transaction);
+
+  _keepToggledStylesThatSlicingEnds(editorState, toggledStyle, afterSelection);
+}
+
+/// Re-applies the toggled styles that slicing does not carry to the next
+/// character.
+///
+/// Applying the insertion moved the caret, which clears the toggled style.
+/// The next character still inherits bold and the other fully sliced styles
+/// from the character before it, but slicing ends partially sliced styles,
+/// such as inline code, at the end of their range. Without this, a toggled
+/// code style would apply only to the first character typed after it.
+void _keepToggledStylesThatSlicingEnds(
+  EditorState editorState,
+  Map<String, dynamic> toggledStyle,
+  Selection afterSelection,
+) {
+  if (editorState.selection != afterSelection) {
+    return;
+  }
+
+  for (final MapEntry(:key, :value) in toggledStyle.entries) {
+    if (AppFlowyRichTextKeys.partialSliced.contains(key)) {
+      editorState.updateToggledStyle(key, value);
+    }
+  }
 }
