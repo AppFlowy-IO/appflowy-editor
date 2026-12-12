@@ -24,14 +24,23 @@ class Diff {
 }
 
 /* Get diff operation between old text and new text */
-Diff getDiff(String oldText, String newText, int cursorPosition) {
+Diff getDiff(
+  String oldText,
+  String newText,
+  int cursorPosition, {
+  bool composing = false,
+}) {
   var end = oldText.length;
   final delta = newText.length - end;
   final limit = math.max(0, cursorPosition - delta);
 
-  while (end > limit &&
-      oldText[end - 1] == newText[end + delta - 1] &&
-      !newText.startsWith(oldText)) {
+  // A preedit can leave the caret at its start. Otherwise the caret
+  // disambiguates repeated characters, which may have different styles.
+  if ((composing || cursorPosition < delta) && newText.startsWith(oldText)) {
+    return Diff(end, '', newText.substring(end));
+  }
+
+  while (end > limit && oldText[end - 1] == newText[end + delta - 1]) {
     end--;
   }
 
@@ -74,6 +83,7 @@ List<TextEditingDelta> getTextEditingDeltas(
     currentText,
     newValue.text,
     newValue.selection.extentOffset,
+    composing: !newValue.composing.isCollapsed,
   );
   if (diff.inserted.isNotEmpty && diff.deleted.isEmpty) {
     return [

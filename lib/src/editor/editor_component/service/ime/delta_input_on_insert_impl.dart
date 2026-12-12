@@ -41,17 +41,18 @@ Future<void> onInsert(
     return;
   }
 
-  if (!selection.isCollapsed) {
+  // A single-block insertion preserves all old text. The IME may select
+  // the preedit or leave the caret at its start, even on the commit update.
+  var insertOffset = insertion.insertionOffset;
+  if (!selection.isSingle) {
     await editorState.deleteSelection(selection);
+    selection = editorState.selection;
+    if (selection == null || !selection.isCollapsed) {
+      return;
+    }
+    insertOffset = selection.startIndex;
   }
 
-  selection = editorState.selection?.normalized;
-  if (selection == null || !selection.isCollapsed) {
-    return;
-  }
-
-  // IME
-  // single line
   final node = editorState.getNodeAtPath(selection.start.path);
   if (node == null) {
     return;
@@ -77,14 +78,6 @@ Future<void> onInsert(
       offset: insertion.selection.extentOffset,
     ),
   );
-
-  // While an IME composition is active, some IMEs (e.g. fcitx5 on Linux)
-  // report the selection at the start of the preedit. Inserting at the
-  // selection would prepend the new preedit text to the existing one, so use
-  // the offset reported by the delta instead.
-  final insertOffset = insertion.composing.isCollapsed
-      ? selection.startIndex
-      : insertion.insertionOffset;
 
   final transaction = editorState.transaction
     ..insertText(
