@@ -5,48 +5,20 @@ import 'package:flutter/widgets.dart';
 
 const _emptyCounters = Counters();
 
-/// There are some nuances to the word regex.
-///
-/// Previousle we used \w which captures words, but it only captures
-/// [a-zA-Z0-9_]. This is not enough for many languages.
-///
-/// Take for example our previous regex: `\w+(\'\w+)?`
-///
-/// A more generic approach is simply just matching all non-whitespace
-/// characters, and then count the number of matches. That can be done simply
-/// with `\S+`.
-///
-/// This will also account for eg. accents. It is a trivial approach, but it beats
-/// writing up a super complex regex to cover all edge cases.
-///
-final _wordRegex = RegExp(r"\S+");
+// Script properties cover supplementary ideographs and ideographic zero (〇).
+// The two kana length marks (ー and ｰ) have the Unicode script Common.
+const _cjkLetters =
+    r'\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u30FC\uFF70';
+const _cjkSeparators =
+    r'\u3000-\u303F\u30A0\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65';
 
-/// Matches a single Han ideograph.
-///
-/// Chinese and Japanese are written without spaces between words, so a
-/// whitespace separated token would swallow a whole sentence as one word.
-/// Every ideograph is therefore counted as its own word.
-final _hanRegex = RegExp(
-  r'[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]'
-  r'|[\u{20000}-\u{2A6DF}\u{2F800}-\u{2FA1F}]',
-  unicode: true,
-);
-
-/// Matches a single kana character.
-///
-/// Japanese mixes kana and kanji inside the same word, so both are counted
-/// per character, the same way Chinese is counted.
-final _kanaRegex = RegExp(
-  r'[\u3040-\u309F\u30A0-\u30FA\u30FC-\u30FF\u31F0-\u31FF\uFF66-\uFF9D]'
-  r'|[\u{1B000}-\u{1B16F}]',
-  unicode: true,
-);
-
-/// Matches CJK punctuation.
-///
-/// It separates words, but is never counted as one.
-final _cjkPunctuationRegex = RegExp(
-  r'[\u3000-\u303F\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF60]',
+// Count each Han or kana letter together with any combining marks, variation
+// selectors or halfwidth voicing marks. Other text, including Korean, forms
+// runs delimited by whitespace, CJK letters or CJK punctuation.
+final _wordRegex = RegExp(
+  '[$_cjkLetters]'
+  r'[\p{Mark}\uFF9E\uFF9F]*'
+  '|[^\\s$_cjkLetters$_cjkSeparators]+',
   unicode: true,
 );
 
@@ -308,20 +280,7 @@ class WordCountService with ChangeNotifier {
     return Counters(wordCount: wCount, charCount: cCount);
   }
 
-  int _wordsInString(String text) {
-    final cjkCharacters =
-        _hanRegex.allMatches(text).length + _kanaRegex.allMatches(text).length;
-
-    // Remove the CJK characters and the CJK punctuation, so that the remaining
-    // text can be counted as whitespace separated words. Korean is written
-    // with spaces between the words, so it is counted that way.
-    final rest = text
-        .replaceAll(_hanRegex, ' ')
-        .replaceAll(_kanaRegex, ' ')
-        .replaceAll(_cjkPunctuationRegex, ' ');
-
-    return cjkCharacters + _wordRegex.allMatches(rest).length;
-  }
+  int _wordsInString(String text) => _wordRegex.allMatches(text).length;
 
   String _toPlainText(Node node) => node.delta?.toPlainText() ?? '';
 }
