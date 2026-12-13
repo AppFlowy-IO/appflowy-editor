@@ -11,6 +11,7 @@ class SelectionMenuItemWidget extends StatefulWidget {
     required this.item,
     required this.isSelected,
     required this.selectionMenuStyle,
+    this.onPressed,
     this.width = 140.0,
   });
 
@@ -20,6 +21,7 @@ class SelectionMenuItemWidget extends StatefulWidget {
   final double width;
   final bool isSelected;
   final SelectionMenuStyle selectionMenuStyle;
+  final Future<void> Function(BuildContext context)? onPressed;
 
   @override
   State<SelectionMenuItemWidget> createState() =>
@@ -67,13 +69,13 @@ class _SelectionMenuItemWidgetState extends State<SelectionMenuItemWidget> {
                   fontSize: 12.0,
                 ),
               ),
-          onPressed: () async {
-            await widget.item.handler(
-              widget.editorState,
-              widget.menuService,
-              context,
-            );
-          },
+          onPressed: () =>
+              widget.onPressed?.call(context) ??
+              widget.item.handler(
+                widget.editorState,
+                widget.menuService,
+                context,
+              ),
           onHover: (value) {
             setState(() {
               _onHover = value;

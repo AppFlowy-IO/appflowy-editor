@@ -56,6 +56,7 @@ class TestableEditor {
     ScrollController? scrollController,
     Widget Function(Widget child)? wrapper,
     TargetPlatform? platform,
+    EditorStyle? desktopStyle,
     String? defaultTextDirection,
     TextDirection textDirection = TextDirection.ltr,
   }) async {
@@ -100,9 +101,10 @@ class TestableEditor {
               ? EditorStyle.mobile(
                   defaultTextDirection: defaultTextDirection,
                 )
-              : EditorStyle.desktop(
-                  defaultTextDirection: defaultTextDirection,
-                ),
+              : desktopStyle ??
+                  EditorStyle.desktop(
+                    defaultTextDirection: defaultTextDirection,
+                  ),
         );
       },
     );

@@ -282,7 +282,9 @@ class SelectionMenuWidget extends StatefulWidget {
     required this.editorState,
     required this.menuService,
     required this.onExit,
-    required this.onSelectionUpdate,
+    this.onSelectionUpdate,
+    this.queryStart,
+    this.onInputAttached,
     required this.selectionMenuStyle,
     required this.itemCountFilter,
     required this.deleteSlashByDefault,
@@ -297,8 +299,10 @@ class SelectionMenuWidget extends StatefulWidget {
   final SelectionMenuService menuService;
   final EditorState editorState;
 
-  final VoidCallback onSelectionUpdate;
+  final VoidCallback? onSelectionUpdate;
   final VoidCallback onExit;
+  final Position? queryStart;
+  final ValueChanged<VoidCallback>? onInputAttached;
 
   final SelectionMenuStyle selectionMenuStyle;
 
@@ -324,6 +328,7 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
   }
 
   int _selectedIndex = 0;
+  bool _executingCommand = false;
   List<SelectionMenuItem> _showingItems = [];
   AutoScrollController? _scrollController;
 
@@ -390,21 +395,33 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
     final keyboardService = widget.editorState.service.keyboardService;
     if (keyboardService is KeyboardServiceWidgetState) {
       _keyboardService = keyboardService;
-      // Capture the caret after the slash before any query input arrives.
-      _queryStart = widget.editorState.selection?.end;
+      _queryStart = widget.queryStart ?? widget.editorState.selection?.end;
       keyboardService.selectionMenuKeyHandler = _onKeyEvent;
       keyboardService.textInputService.selectionMenuInputObserver =
           _onTextInput;
+      widget.onInputAttached?.call(_detachInput);
+      // A queued edit may have changed the query or even removed the slash.
+      // Dismissing the menu notifies editor listeners, so wait until layout ends.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _keyboardService == keyboardService) {
+          _updateKeywordFromDocument();
+        }
+      });
     }
   }
 
-  @override
-  void dispose() {
+  void _detachInput() {
     final keyboardService = _keyboardService;
     if (keyboardService?.selectionMenuKeyHandler == _onKeyEvent) {
       keyboardService!.selectionMenuKeyHandler = null;
       keyboardService.textInputService.selectionMenuInputObserver = null;
     }
+    _keyboardService = null;
+  }
+
+  @override
+  void dispose() {
+    _detachInput();
     _scrollController?.dispose();
     super.dispose();
   }
@@ -461,6 +478,7 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
             controller: _scrollController!,
             child: SelectionMenuItemWidget(
               item: items[i],
+              onPressed: (context) => _selectItem(items[i], context),
               isSelected: selectedIndex == i,
               editorState: widget.editorState,
               menuService: widget.menuService,
@@ -503,6 +521,7 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
         itemWidgets.add(
           SelectionMenuItemWidget(
             item: items[i],
+            onPressed: (context) => _selectItem(items[i], context),
             isSelected: selectedIndex == i,
             editorState: widget.editorState,
             menuService: widget.menuService,
@@ -528,14 +547,14 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
   }
 
   Widget _buildNoResultsWidget(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.all(8.0),
+    return Padding(
+      padding: const EdgeInsets.all(8.0),
       child: SizedBox(
         width: 140,
         child: Material(
           child: Text(
-            "No results",
-            style: TextStyle(fontSize: 18.0, color: Colors.grey),
+            AppFlowyEditorL10n.current.noFindResult,
+            style: const TextStyle(fontSize: 18.0, color: Colors.grey),
             textAlign: TextAlign.center,
           ),
         ),
@@ -543,14 +562,20 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
     );
   }
 
-  bool _selectCurrentItem() {
-    if (_composingRange != null || _selectedIndex >= _showingItems.length) {
-      return false;
+  Future<void> _selectItem(SelectionMenuItem item, BuildContext context) async {
+    if (_executingCommand) {
+      return;
     }
-    _showingItems[_selectedIndex]
-        .handler(widget.editorState, widget.menuService, context);
-
-    return true;
+    _executingCommand = true;
+    try {
+      // Pointer activation is possible while the IME still owns the query.
+      if (_composingRange != null) {
+        _keyboardService?.textInputService.cancelComposingText();
+      }
+      await item.handler(widget.editorState, widget.menuService, context);
+    } finally {
+      _executingCommand = false;
+    }
   }
 
   KeyEventResult _onKeyEvent(KeyEvent event) {
@@ -568,8 +593,8 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
     }
 
     if (key == LogicalKeyboardKey.enter) {
-      if (event is KeyDownEvent) {
-        _selectCurrentItem();
+      if (event is KeyDownEvent && _selectedIndex < _showingItems.length) {
+        unawaited(_selectItem(_showingItems[_selectedIndex], context));
       }
 
       return KeyEventResult.handled;
@@ -586,7 +611,7 @@ class _SelectionMenuWidgetState extends State<SelectionMenuWidget> {
           backspaceCommand.execute(widget.editorState);
         }
       } else {
-        widget.onSelectionUpdate();
+        widget.onSelectionUpdate?.call();
         backspaceCommand.execute(widget.editorState);
         _updateKeywordFromDocument();
       }

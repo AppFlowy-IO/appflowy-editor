@@ -11,20 +11,19 @@ Future<void> onReplace(
 ) async {
   AppFlowyEditorLog.input.debug('onReplace: $replacement');
 
-  // delete the selection
   final selection = editorState.selection;
   if (selection == null) {
     return;
   }
 
   if (selection.isSingle) {
-    final execution = await executeCharacterShortcutEvent(
-      editorState,
-      replacement.replacementText,
-      characterShortcutEvents,
-    );
-
-    if (execution) {
+    // A replacement can be an intermediate IME candidate, including "/".
+    if (replacement.composing.isCollapsed &&
+        await executeCharacterShortcutEvent(
+          editorState,
+          replacement.replacementText,
+          characterShortcutEvents,
+        )) {
       return;
     }
 
