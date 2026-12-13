@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:appflowy_editor/src/editor/editor_component/service/selection/mobile_selection_service.dart';
 import 'package:appflowy_editor/src/editor/util/platform_extension.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -187,8 +188,9 @@ class _SelectionDragHandleState extends State<_SelectionDragHandle> {
   Widget build(BuildContext context) {
     final editorState = context.read<EditorState>();
 
+    final platform = defaultTargetPlatform;
     Widget visual;
-    if (PlatformExtension.isIOS) {
+    if (platform == TargetPlatform.iOS) {
       visual = _IOSDragHandleVisual(
         handleHeight: widget.handleHeight,
         handleColor: widget.handleColor,
@@ -196,7 +198,7 @@ class _SelectionDragHandleState extends State<_SelectionDragHandle> {
         handleBallWidth: widget.handleBallWidth,
         handleType: widget.handleType,
       );
-    } else if (PlatformExtension.isAndroid) {
+    } else if (platform == TargetPlatform.android) {
       visual = _AndroidDragHandleVisual(
         handleColor: widget.handleColor,
         handleWidth: widget.handleWidth,
@@ -216,16 +218,16 @@ class _SelectionDragHandleState extends State<_SelectionDragHandle> {
     }
 
     final visualEdgeOffset =
-        PlatformExtension.isIOS ? -widget.handleWidth : 0.0;
+        platform == TargetPlatform.iOS ? -widget.handleWidth : 0.0;
     final ballWidth = widget.handleBallWidth;
     double dyOffset = 0.0;
-    if (PlatformExtension.isIOS) {
+    if (platform == TargetPlatform.iOS) {
       if (widget.handleType == HandleType.left) {
         dyOffset = ballWidth;
       } else if (widget.handleType == HandleType.right) {
         dyOffset = -ballWidth;
       }
-    } else if (PlatformExtension.isAndroid) {
+    } else if (platform == TargetPlatform.android) {
       dyOffset = -ballWidth * 2;
     }
 
@@ -251,7 +253,8 @@ class _SelectionDragHandleState extends State<_SelectionDragHandle> {
                   details.translate(0, dyOffset),
                   widget.handleType.dragMode,
                 );
-                if (PlatformExtension.isAndroid && _selection != newSelection) {
+                if (platform == TargetPlatform.android &&
+                    _selection != newSelection) {
                   HapticFeedback.selectionClick();
                 }
                 _selection = newSelection;
