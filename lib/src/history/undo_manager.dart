@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:ui' show TextRange;
 
 import 'package:appflowy_editor/src/core/document/path.dart';
+import 'package:appflowy_editor/src/core/location/position.dart';
 import 'package:appflowy_editor/src/core/location/selection.dart';
 import 'package:appflowy_editor/src/core/transform/operation.dart';
 import 'package:appflowy_editor/src/core/transform/transaction.dart';
@@ -189,8 +190,7 @@ class UndoManager {
     return composing.isCollapsed ? finishComposition() : null;
   }
 
-  /// The IME can also unmark text or close without a final text delta.
-  HistoryItem? finishComposition() {
+  HistoryItem? _takeComposition() {
     final pending = _composition;
     _composition = null;
     if (pending == null) return null;
@@ -202,7 +202,34 @@ class UndoManager {
             .equals(update.oldAttributes, update.attributes)) {
       item.add(update);
     }
-    if (item.operations.isEmpty) return null;
+
+    return item.operations.isEmpty ? null : item;
+  }
+
+  /// Restore the actual blocks when the IME returns the original selection.
+  /// A cancellation must leave both history stacks untouched.
+  bool cancelBlockComposition({Position? caret}) {
+    final editor = state;
+    if (editor == null ||
+        _composition?.item.beforeSelection?.isSingle != false) {
+      return false;
+    }
+    final item = _takeComposition();
+    if (item == null) return false;
+    final transaction = item.toTransaction(editor);
+    if (caret != null) transaction.afterSelection = Selection.collapsed(caret);
+    editor.apply(
+      transaction,
+      options: const ApplyOptions(source: TransactionSource.none),
+    );
+
+    return true;
+  }
+
+  /// The IME can also unmark text or close without a final text delta.
+  HistoryItem? finishComposition() {
+    final item = _takeComposition();
+    if (item == null) return null;
 
     if (undoStack.isNonEmpty) undoStack.last.seal();
     redoStack.clear();

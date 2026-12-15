@@ -5,6 +5,7 @@ import 'package:appflowy_editor/src/editor/editor_component/service/ime/text_dif
 import 'package:appflowy_editor/src/editor/editor_component/service/ime/text_input_service.dart';
 import 'package:appflowy_editor/src/editor/util/platform_extension.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 // string from flutter callback
 const String _deleteBackwardSelectorName = 'deleteBackward:';
@@ -304,12 +305,21 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   void performSelector(String selectorName) {
     AppFlowyEditorLog.editor.debug('performSelector: $selectorName');
 
-    final currentTextEditingValue = this.currentTextEditingValue?.unformat();
-    if (currentTextEditingValue == null) {
+    final value = currentTextEditingValue;
+    if (value == null) {
       return;
     }
 
     if (selectorName == _deleteBackwardSelectorName) {
+      // macOS can send a selector without a corresponding editing value.
+      // Update the marked range too, or confirmation consumes the character
+      // immediately following it.
+      if (value.isComposingRangeValid && !value.composing.isCollapsed) {
+        _deleteFromComposition(value);
+
+        return;
+      }
+      final currentTextEditingValue = value.unformat();
       final oldText = currentTextEditingValue.text;
       final selection = currentTextEditingValue.selection;
       final deleteRange = selection.isCollapsed
@@ -337,6 +347,31 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
         ),
       );
     }
+  }
+
+  void _deleteFromComposition(TextEditingValue value) {
+    final selection = value.selection;
+    final range = value.composing;
+    if (selection.start < range.start ||
+        selection.end > range.end ||
+        selection.end == range.start) {
+      return;
+    }
+    final end = selection.end;
+    final start = selection.isCollapsed
+        ? end - value.text.substring(range.start, end).characters.last.length
+        : selection.start;
+    final newEnd = range.end - (end - start);
+    apply([
+      TextEditingDeltaDeletion(
+        oldText: value.text,
+        deletedRange: TextRange(start: start, end: end),
+        selection: TextSelection.collapsed(offset: start),
+        composing: newEnd == range.start
+            ? TextRange.empty
+            : TextRange(start: range.start, end: newEnd),
+      ),
+    ]);
   }
 
   @override
