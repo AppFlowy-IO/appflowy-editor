@@ -303,7 +303,9 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   }
 
   void _updateComposing(TextEditingDelta delta) {
-    if (delta is TextEditingDeltaNonTextUpdate) {
+    // macOS advances the marked range as each clause is confirmed. Keeping
+    // the old start would let the next conversion replace confirmed text.
+    if (delta is TextEditingDeltaNonTextUpdate || PlatformExtension.isMacOS) {
       composingTextRange = delta.composing;
     } else {
       composingTextRange = composingTextRange != null &&
