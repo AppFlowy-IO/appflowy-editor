@@ -10,6 +10,10 @@ Future<void> onNonTextUpdate(
 ) async {
   AppFlowyEditorLog.input.debug('onNonTextUpdate: $nonTextUpdate');
 
+  if (nonTextUpdate.composing.isCollapsed) {
+    editorState.undoManager.finishComposition();
+  }
+
   // update the selection on Windows
   //
   // when typing characters with CJK IME on Windows, a non-text update is sent

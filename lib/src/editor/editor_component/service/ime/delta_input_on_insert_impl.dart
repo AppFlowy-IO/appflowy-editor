@@ -88,5 +88,8 @@ Future<void> onInsert(
       sliceAttributes: editorState.sliceUpcomingAttributes,
     )
     ..afterSelection = afterSelection;
-  await editorState.apply(transaction);
+  await editorState.apply(
+    transaction,
+    options: ApplyOptions(composing: insertion.composing),
+  );
 }
