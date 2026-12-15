@@ -5,21 +5,22 @@ import 'package:flutter/widgets.dart';
 
 const _emptyCounters = Counters();
 
-/// There are some nuances to the word regex.
-///
-/// Previousle we used \w which captures words, but it only captures
-/// [a-zA-Z0-9_]. This is not enough for many languages.
-///
-/// Take for example our previous regex: `\w+(\'\w+)?`
-///
-/// A more generic approach is simply just matching all non-whitespace
-/// characters, and then count the number of matches. That can be done simply
-/// with `\S+`.
-///
-/// This will also account for eg. accents. It is a trivial approach, but it beats
-/// writing up a super complex regex to cover all edge cases.
-///
-final _wordRegex = RegExp(r"\S+");
+// Script properties cover supplementary ideographs and ideographic zero (〇).
+// The two kana length marks (ー and ｰ) have the Unicode script Common.
+const _cjkLetters =
+    r'\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u30FC\uFF70';
+const _cjkSeparators =
+    r'\u3000-\u303F\u30A0\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65';
+
+// Count each Han or kana letter together with any combining marks, variation
+// selectors or halfwidth voicing marks. Other text, including Korean, forms
+// runs delimited by whitespace, CJK letters or CJK punctuation.
+final _wordRegex = RegExp(
+  '[$_cjkLetters]'
+  r'[\p{Mark}\uFF9E\uFF9F]*'
+  '|[^\\s$_cjkLetters$_cjkSeparators]+',
+  unicode: true,
+);
 
 /// Used by the [WordCountService] to contain
 /// count statistics in eg. a [Document] or in
@@ -279,7 +280,7 @@ class WordCountService with ChangeNotifier {
     return Counters(wordCount: wCount, charCount: cCount);
   }
 
-  int _wordsInString(String delta) => _wordRegex.allMatches(delta).length;
+  int _wordsInString(String text) => _wordRegex.allMatches(text).length;
 
   String _toPlainText(Node node) => node.delta?.toPlainText() ?? '';
 }

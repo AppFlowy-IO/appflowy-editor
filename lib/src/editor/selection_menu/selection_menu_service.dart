@@ -44,13 +44,17 @@ class SelectionMenu extends SelectionMenuService {
   final SelectionMenuStyle style;
 
   OverlayEntry? _selectionMenuEntry;
-  bool _selectionUpdateByInner = false;
+  VoidCallback? _detachInput;
   Offset _offset = Offset.zero;
   Alignment _alignment = Alignment.topLeft;
   int itemCountFilter;
 
   @override
   void dismiss() {
+    // The overlay can remain mounted until the next frame. The next key
+    // must already be routed to the editor once the menu is dismissed.
+    _detachInput?.call();
+    _detachInput = null;
     if (_selectionMenuEntry != null) {
       editorState.service.keyboardService?.enable();
       editorState.service.scrollService?.enable();
@@ -72,16 +76,18 @@ class SelectionMenu extends SelectionMenuService {
 
   @override
   Future<void> show() async {
+    // The IME may send the first query before the overlay is built.
+    final queryStart = editorState.selection?.end;
     final completer = Completer<void>();
     WidgetsBinding.instance.addPostFrameCallback((timeStamp) {
-      _show();
+      _show(queryStart);
       completer.complete();
     });
 
     return completer.future;
   }
 
-  void _show() {
+  void _show(Position? queryStart) {
     dismiss();
 
     final selectionService = editorState.service.selectionService;
@@ -130,12 +136,9 @@ class SelectionMenu extends SelectionMenuService {
                       editorState: editorState,
                       itemCountFilter: itemCountFilter,
                       menuService: this,
-                      onExit: () {
-                        dismiss();
-                      },
-                      onSelectionUpdate: () {
-                        _selectionUpdateByInner = true;
-                      },
+                      queryStart: queryStart,
+                      onExit: dismiss,
+                      onInputAttached: (detach) => _detachInput = detach,
                       deleteSlashByDefault: deleteSlashByDefault,
                     ),
                   ),
@@ -149,7 +152,7 @@ class SelectionMenu extends SelectionMenuService {
 
     Overlay.of(context, rootOverlay: true).insert(_selectionMenuEntry!);
 
-    editorState.service.keyboardService?.disable(showCursor: true);
+    editorState.service.keyboardService?.enable();
     editorState.service.scrollService?.disable();
     selectionService.currentSelection.addListener(_onSelectionChange);
   }
@@ -165,6 +168,12 @@ class SelectionMenu extends SelectionMenuService {
   }
 
   void _onSelectionChange() {
+    final keyboardService = editorState.service.keyboardService;
+    if (keyboardService is KeyboardServiceWidgetState &&
+        keyboardService.textInputService.isApplyingSelectionMenuInput) {
+      return;
+    }
+
     // workaround: SelectionService has been released after hot reload.
     final isSelectionDisposed =
         editorState.service.selectionServiceKey.currentState == null;
@@ -173,12 +182,6 @@ class SelectionMenu extends SelectionMenuService {
       if (selectionService.currentSelection.value == null) {
         return;
       }
-    }
-
-    if (_selectionUpdateByInner) {
-      _selectionUpdateByInner = false;
-
-      return;
     }
 
     dismiss();

@@ -16,12 +16,28 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     required super.onReplace,
     required super.onNonTextUpdate,
     required super.onPerformAction,
+    this.onComposingRangeChanged,
     super.contentInsertionConfiguration,
     super.onFloatingCursor,
   });
 
+  void Function(TextEditingDelta)? selectionMenuInputObserver;
+  bool isApplyingSelectionMenuInput = false;
+
+  final ValueChanged<TextRange?>? onComposingRangeChanged;
+  TextRange? _composingTextRange;
+  String? _cancelledComposingText;
+
   @override
-  TextRange? composingTextRange;
+  TextRange? get composingTextRange => _composingTextRange;
+
+  set composingTextRange(TextRange? range) {
+    if (_composingTextRange == range) {
+      return;
+    }
+    _composingTextRange = range;
+    onComposingRangeChanged?.call(range);
+  }
 
   @override
   bool get attached => _textInputConnection?.attached ?? false;
@@ -40,7 +56,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
 
   TextInputConnection? _textInputConnection;
 
-  final String debounceKey = 'updateEditingValue';
+  late final String debounceKey = 'updateEditingValue-$hashCode';
 
   // when using gesture to move cursor on mobile, the floating cursor will be visible
   bool _isFloatingCursorVisible = false;
@@ -50,15 +66,35 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     final formattedDeltas = deltas.map((e) => e.format()).toList();
     bool willApply = true;
     for (final delta in formattedDeltas) {
-      _updateComposing(delta);
-      if (delta is TextEditingDeltaInsertion) {
-        if (!(await onInsert(delta))) willApply = false;
-      } else if (delta is TextEditingDeltaDeletion) {
-        if (!(await onDelete(delta))) willApply = false;
-      } else if (delta is TextEditingDeltaReplacement) {
-        if (!(await onReplace(delta))) willApply = false;
-      } else if (delta is TextEditingDeltaNonTextUpdate) {
-        if (!(await onNonTextUpdate(delta))) willApply = false;
+      final previousRange = composingTextRange;
+      final editingValue = currentTextEditingValue;
+      // The IME can commit a prefix and move the start of the range. Keeping
+      // the old start would underline that prefix or turn a commit back into
+      // an active composition.
+      final range = delta.composing;
+      composingTextRange =
+          range.isValid && !range.isCollapsed ? range : TextRange.empty;
+      final menuObserver = selectionMenuInputObserver;
+      isApplyingSelectionMenuInput = menuObserver != null;
+      try {
+        final applied = switch (delta) {
+          TextEditingDeltaInsertion() => await onInsert(delta),
+          TextEditingDeltaDeletion() => await onDelete(delta),
+          TextEditingDeltaReplacement() => await onReplace(delta),
+          TextEditingDeltaNonTextUpdate() => await onNonTextUpdate(delta),
+          _ => true,
+        };
+        if (!applied) {
+          // An interceptor may have awaited a newer edit or a disconnect.
+          if (identical(currentTextEditingValue, editingValue)) {
+            composingTextRange = previousRange;
+          }
+          willApply = false;
+        } else if (menuObserver == selectionMenuInputObserver) {
+          menuObserver?.call(delta);
+        }
+      } finally {
+        isApplyingSelectionMenuInput = false;
       }
     }
 
@@ -72,27 +108,31 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   ) {
     final formattedValue = textEditingValue.format();
 
-    // On Windows, the IME (e.g. Korean / other CJK) owns the editing state
-    // while a composing region is active. Pushing `setEditingState` back to the
-    // engine mid-composition cancels/forks the composition and corrupts the
-    // text (jamo get scrambled / duplicated). The text input connection is
+    // On Windows and Linux, the IME (e.g. Korean / other CJK) owns the editing
+    // state while a composing region is active. Pushing `setEditingState` back
+    // to the engine mid-composition cancels/forks the composition and corrupts
+    // the text (jamo get scrambled / duplicated). The text input connection is
     // already attached at this point, so we simply skip re-attaching while a
     // composition is in progress and let the IME drive the state.
     final composing = composingTextRange;
-    if (PlatformExtension.isWindows &&
-        composing != null &&
-        composing.isValid &&
-        !composing.isCollapsed) {
+    final isComposing =
+        composing != null && composing.isValid && !composing.isCollapsed;
+    if (isComposing &&
+        (PlatformExtension.isWindows || PlatformExtension.isLinux) &&
+        (_textInputConnection?.attached ?? false)) {
+      AppFlowyEditorLog.input.debug(
+        'skip attaching the text editing value during a composition',
+      );
+
       return;
     }
 
     if (!formattedValue.isValid() ||
-        currentTextEditingValue == formattedValue) {
+        (attached && currentTextEditingValue == formattedValue)) {
       return;
     }
 
-    if (_textInputConnection == null ||
-        _textInputConnection!.attached == false) {
+    if (!attached) {
       _textInputConnection = TextInput.attach(
         this,
         configuration,
@@ -114,16 +154,23 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
 
   @override
   void updateEditingValue(TextEditingValue value) {
-    // Compensate for a Flutter Windows behavior change: during IME composition
-    // (e.g. Korean / other CJK), the engine reports the caret collapsed at the
-    // START (left edge) of the composing region. The downstream insert/replace
-    // logic assumes the caret sits at the END of the composing text, so without
-    // this normalization each new jamo is inserted to the LEFT of the syllable
-    // and the text ends up reversed/scrambled (e.g. "ㅕㄴㅇ와" instead of the
-    // platform's "와ㅕㄴㅇ").
     value = _normalizeComposingSelection(value);
 
-    if (currentTextEditingValue == value) {
+    final cancelledText = _cancelledComposingText;
+    _cancelledComposingText = null;
+    final current = currentTextEditingValue;
+    if (value.text == cancelledText &&
+        value.composing.isCollapsed &&
+        current != null &&
+        current.text != value.text) {
+      // A pointer selection can replace the block before the IME confirms
+      // the old slash query. Keep the new block and its selection.
+      _textInputConnection?.setEditingState(current);
+
+      return;
+    }
+
+    if (current == value) {
       return;
     }
 
@@ -138,7 +185,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
       return;
     }
 
-    final deltas = getTextEditingDeltas(currentTextEditingValue, value);
+    final deltas = getTextEditingDeltas(current, value);
     // On mobile, the IME will send a lot of updateEditingValue events, so we
     // need to debounce it to combine them together.
     Debounce.debounce(
@@ -147,12 +194,14 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
           ? const Duration(milliseconds: 10)
           : Duration.zero,
       () async {
-        final oldValue = _currentTextEditingValue?.copyWith();
+        final oldValue = currentTextEditingValue;
         currentTextEditingValue = value;
         final willApply = await apply(deltas);
-        if (!willApply) {
+        if (!willApply && identical(currentTextEditingValue, value)) {
           currentTextEditingValue = oldValue;
-          _textInputConnection?.setEditingState(oldValue!);
+          if (oldValue != null) {
+            _textInputConnection?.setEditingState(oldValue);
+          }
         }
       },
     );
@@ -161,10 +210,16 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   @override
   void close() {
     keepEditorFocusNotifier.reset();
+    _textInputConnection?.close();
+    _resetConnection();
+  }
+
+  void _resetConnection() {
+    Debounce.cancel(debounceKey);
+    _textInputConnection = null;
+    _cancelledComposingText = null;
     currentTextEditingValue = null;
     composingTextRange = null;
-    _textInputConnection?.close();
-    _textInputConnection = null;
   }
 
   @override
@@ -172,7 +227,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     _textInputConnection
       ?..setEditableSizeAndTransform(size, transform)
       ..setCaretRect(rect)
-      ..setComposingRect(rect.translate(0, rect.height));
+      ..setComposingRect(rect);
   }
 
   @override
@@ -180,8 +235,21 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     composingTextRange = TextRange.empty;
   }
 
+  /// Ignore a late confirmation of the query consumed by a menu command.
+  void cancelComposingText() {
+    if (composingTextRange?.isCollapsed == false) {
+      _cancelledComposingText = currentTextEditingValue?.text;
+      clearComposingTextRange();
+    }
+  }
+
   @override
-  void connectionClosed() {}
+  void connectionClosed() {
+    if (attached) {
+      _textInputConnection!.connectionClosedReceived();
+    }
+    _resetConnection();
+  }
 
   @override
   void insertTextPlaceholder(Size size) {}
@@ -281,9 +349,8 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     contentInsertionConfiguration?.onContentInserted.call(content);
   }
 
-  // On Windows the IME reports the caret at the start of the composing region
-  // during composition; move it to the end so the rest of the pipeline (which
-  // assumes caret-at-end) inserts the composing text in the correct position.
+  // Some Windows IMEs report a leading caret for each new Korean jamo.
+  // Normalize it before diffing so successive syllables remain in order.
   TextEditingValue _normalizeComposingSelection(TextEditingValue value) {
     if (!PlatformExtension.isWindows) {
       return value;
@@ -300,27 +367,6 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     }
 
     return value;
-  }
-
-  void _updateComposing(TextEditingDelta delta) {
-    if (delta is TextEditingDeltaNonTextUpdate) {
-      composingTextRange = delta.composing;
-    } else {
-      composingTextRange = composingTextRange != null &&
-              composingTextRange!.start != -1 &&
-              delta.composing.end != -1
-          ? TextRange(
-              start: composingTextRange!.start,
-              end: delta.composing.end,
-            )
-          : delta.composing;
-    }
-
-    // solve the issue where the Chinese IME doesn't continue deleting after the input content has been deleted.
-    if (PlatformExtension.isMacOS &&
-        (composingTextRange?.isCollapsed ?? false)) {
-      composingTextRange = TextRange.empty;
-    }
   }
 }
 
