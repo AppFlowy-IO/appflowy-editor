@@ -50,6 +50,33 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
   // ignore: dispose_fields
   Node? _composingNode;
 
+  _BlockComposition? _blockComposition;
+
+  // An IME can cancel by restoring the original platform value. Inserting
+  // that string literally would flatten distinct blocks into one paragraph.
+  bool _restoreCancelledBlocks(TextEditingDelta delta) {
+    if (!delta.composing.isCollapsed) {
+      final selection = editorState.selection;
+      if (selection != null && !selection.isSingle) {
+        final nodes = editorState.getNodesInSelection(selection.normalized);
+        _blockComposition = _BlockComposition(delta.oldText, nodes);
+      }
+
+      return false;
+    }
+
+    final original = _blockComposition;
+    _blockComposition = null;
+    if (original == null) return false;
+    final restored = delta.apply(TextEditingValue(text: delta.oldText));
+
+    if (restored.text != original.text) return false;
+
+    return editorState.undoManager.cancelBlockComposition(
+      caret: original.caretFor(restored.selection),
+    );
+  }
+
   TextRange? composingRangeFor(Node node) => identical(node, _composingNode)
       ? textInputService.composingTextRange
       : null;
@@ -147,6 +174,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
   @override
   void closeKeyboard() {
+    _blockComposition = null;
     editorState.undoManager.finishComposition();
     textInputService.close();
   }
@@ -315,10 +343,10 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
   // This function is used to get the current text editing value of the editor
   // based on the given selection.
   TextEditingValue? _getCurrentTextEditingValue(Selection selection) {
-    // Get all the editable nodes in the selection.
-    final editableNodes = editorState
-        .getNodesInSelection(selection)
-        .where((element) => element.delta != null);
+    // The IME sees one string in document order, even for a backward drag.
+    final range = selection.normalized;
+    final nodes = editorState.getNodesInSelection(range);
+    final editableNodes = nodes.where((node) => node.delta != null);
 
     // if the selection is inline and the selection is updated by ui event,
     // we should clear the composing range on Android.
@@ -333,27 +361,23 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     // Get the composing text range.
     final composingTextRange =
         textInputService.composingTextRange ?? TextRange.empty;
-    if (editableNodes.isNotEmpty) {
-      // Get the text by concatenating all the editable nodes in the selection.
-      var text = editableNodes.fold<String>(
-        '',
-        (sum, editableNode) => '$sum${editableNode.delta!.toPlainText()}\n',
-      );
+    if (editableNodes.isEmpty) return null;
 
-      // Remove the last '\n'.
-      text = text.substring(0, text.length - 1);
+    // Positions in the document are local to their blocks. Count every
+    // preceding UTF-16 code unit and newline in the platform selection.
+    final text =
+        editableNodes.map((node) => node.delta!.toPlainText()).join('\n');
+    final start = nodes.first.delta == null ? 0 : range.start.offset;
+    final last = nodes.last.delta;
+    final end = last == null
+        ? text.length
+        : text.length - last.length + range.end.offset;
 
-      return TextEditingValue(
-        text: text,
-        selection: TextSelection(
-          baseOffset: selection.startIndex,
-          extentOffset: selection.endIndex,
-        ),
-        composing: composingTextRange,
-      );
-    }
-
-    return null;
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection(baseOffset: start, extentOffset: end),
+      composing: composingTextRange,
+    );
   }
 
   void _onFocusChanged() {
@@ -455,6 +479,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           }
         }
 
+        if (_restoreCancelledBlocks(insertion)) return true;
         await onInsert(
           insertion,
           editorState,
@@ -478,6 +503,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           }
         }
 
+        if (_restoreCancelledBlocks(deletion)) return true;
         await onDelete(
           deletion,
           editorState,
@@ -501,6 +527,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           }
         }
 
+        if (_restoreCancelledBlocks(replacement)) return true;
         await onReplace(
           replacement,
           editorState,
@@ -525,6 +552,9 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           }
         }
 
+        if (nonTextUpdate.composing.isCollapsed) {
+          _blockComposition = null;
+        }
         await onNonTextUpdate(
           nonTextUpdate,
           editorState,
@@ -575,5 +605,31 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
       },
       contentInsertionConfiguration: widget.contentInsertionConfiguration,
     );
+  }
+}
+
+// Save positions before the merge removes the selected nodes. Newlines in
+// the platform string can also be soft breaks inside a single block.
+class _BlockComposition {
+  _BlockComposition(this.text, Iterable<Node> nodes)
+      : _ends = [
+          for (final node in nodes)
+            if (node.delta != null)
+              Position(path: node.path, offset: node.delta!.length),
+        ];
+
+  final String text;
+  final List<Position> _ends;
+
+  // An IME can cancel with a caret instead of reselecting the original range.
+  Position? caretFor(TextSelection selection) {
+    if (!selection.isValid || !selection.isCollapsed) return null;
+    var offset = selection.start;
+    for (final end in _ends) {
+      if (offset <= end.offset) return end.copyWith(offset: offset);
+      offset -= end.offset + 1; // Newline between blocks.
+    }
+
+    return null;
   }
 }

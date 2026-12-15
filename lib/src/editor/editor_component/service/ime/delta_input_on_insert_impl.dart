@@ -45,7 +45,10 @@ Future<void> onInsert(
   // the preedit or leave the caret at its start, even on the commit update.
   var insertOffset = insertion.insertionOffset;
   if (!selection.isSingle) {
-    await editorState.deleteSelection(selection);
+    await editorState.deleteSelection(
+      selection,
+      options: ApplyOptions(composing: insertion.composing),
+    );
     selection = editorState.selection;
     if (selection == null || !selection.isCollapsed) {
       return;
