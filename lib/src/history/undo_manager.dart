@@ -139,6 +139,7 @@ class UndoManager {
               ..beforeSelection = transaction.beforeSelection
               ..afterSelection = transaction.afterSelection;
             _composition = (item: item, update: null);
+
             return null;
           }
           final op = transaction.operations.singleOrNull;

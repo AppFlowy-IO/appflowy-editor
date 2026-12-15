@@ -148,6 +148,7 @@ Diff _editingDiff(TextEditingValue before, TextEditingValue after) {
       );
     }
   }
+
   return getDiff(
     before.text,
     after.text,

@@ -344,6 +344,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     final end = last == null
         ? text.length
         : text.length - last.length + range.end.offset;
+
     return TextEditingValue(
       text: text,
       selection: TextSelection(baseOffset: start, extentOffset: end),
