@@ -113,7 +113,7 @@ class UndoManager {
   final FixedSizeStack undoStack;
   final FixedSizeStack redoStack;
   EditorState? state;
-  ({UpdateOperation update, Selection? before, Selection? after})? _composition;
+  ({HistoryItem item, UpdateOperation? update})? _composition;
 
   /// Record a transaction into the appropriate stack based on [source].
   ///
@@ -128,6 +128,19 @@ class UndoManager {
       case TransactionSource.userEdit:
         if (composing != null &&
             (_composition != null || !composing.isCollapsed)) {
+          // Replacing a selection across blocks first merges the blocks.
+          // Keep that structural edit with the conversion, even if typing
+          // pauses long enough to seal an ordinary undo item.
+          if (!composing.isCollapsed &&
+              transaction.beforeSelection?.isSingle == false) {
+            finishComposition();
+            final item = HistoryItem()
+              ..addAll(transaction.operations)
+              ..beforeSelection = transaction.beforeSelection
+              ..afterSelection = transaction.afterSelection;
+            _composition = (item: item, update: null);
+            return null;
+          }
           final op = transaction.operations.singleOrNull;
           if (op is UpdateOperation &&
               op.attributes.keys.singleOrNull == blockComponentDelta) {
@@ -155,19 +168,21 @@ class UndoManager {
     UpdateOperation update,
     TextRange composing,
   ) {
-    final previous = _composition;
-    if (previous != null && !previous.update.path.equals(update.path)) {
+    final previous = _composition?.update;
+    if (previous != null && !previous.path.equals(update.path)) {
       finishComposition();
       if (composing.isCollapsed) return _recordUserEdit(transaction);
     }
+    final item = _composition?.item ??
+        (HistoryItem()..beforeSelection = transaction.beforeSelection);
+    item.afterSelection = transaction.afterSelection;
     _composition = (
+      item: item,
       update: UpdateOperation(
         update.path,
         update.attributes,
-        _composition?.update.oldAttributes ?? update.oldAttributes,
+        _composition?.update?.oldAttributes ?? update.oldAttributes,
       ),
-      before: _composition?.before ?? transaction.beforeSelection,
-      after: transaction.afterSelection,
     );
 
     return composing.isCollapsed ? finishComposition() : null;
@@ -180,19 +195,17 @@ class UndoManager {
     if (pending == null) return null;
 
     // Cancellation must preserve the redo branch and the previous undo item.
-    final update = pending.update;
-    if (const DeepCollectionEquality()
-        .equals(update.oldAttributes, update.attributes)) {
-      return null;
+    final (item: item, update: update) = pending;
+    if (update != null &&
+        !const DeepCollectionEquality()
+            .equals(update.oldAttributes, update.attributes)) {
+      item.add(update);
     }
+    if (item.operations.isEmpty) return null;
 
     if (undoStack.isNonEmpty) undoStack.last.seal();
     redoStack.clear();
-    final item = HistoryItem()
-      ..add(update)
-      ..beforeSelection = pending.before
-      ..afterSelection = pending.after
-      ..seal();
+    item.seal();
     undoStack.push(item);
 
     return item;

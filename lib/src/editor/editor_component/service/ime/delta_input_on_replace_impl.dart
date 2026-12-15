@@ -69,7 +69,10 @@ Future<void> onReplace(
       options: ApplyOptions(composing: replacement.composing),
     );
   } else {
-    await editorState.deleteSelection(selection);
+    await editorState.deleteSelection(
+      selection,
+      options: ApplyOptions(composing: replacement.composing),
+    );
     // insert the replacement
     final insertion = replacement.toInsertion();
     await onInsert(

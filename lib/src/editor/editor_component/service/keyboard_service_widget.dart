@@ -315,10 +315,10 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
   // This function is used to get the current text editing value of the editor
   // based on the given selection.
   TextEditingValue? _getCurrentTextEditingValue(Selection selection) {
-    // Get all the editable nodes in the selection.
-    final editableNodes = editorState
-        .getNodesInSelection(selection)
-        .where((element) => element.delta != null);
+    // The IME sees one string in document order, even for a backward drag.
+    final range = selection.normalized;
+    final nodes = editorState.getNodesInSelection(range);
+    final editableNodes = nodes.where((node) => node.delta != null);
 
     // if the selection is inline and the selection is updated by ui event,
     // we should clear the composing range on Android.
@@ -333,27 +333,22 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     // Get the composing text range.
     final composingTextRange =
         textInputService.composingTextRange ?? TextRange.empty;
-    if (editableNodes.isNotEmpty) {
-      // Get the text by concatenating all the editable nodes in the selection.
-      var text = editableNodes.fold<String>(
-        '',
-        (sum, editableNode) => '$sum${editableNode.delta!.toPlainText()}\n',
-      );
+    if (editableNodes.isEmpty) return null;
 
-      // Remove the last '\n'.
-      text = text.substring(0, text.length - 1);
-
-      return TextEditingValue(
-        text: text,
-        selection: TextSelection(
-          baseOffset: selection.startIndex,
-          extentOffset: selection.endIndex,
-        ),
-        composing: composingTextRange,
-      );
-    }
-
-    return null;
+    // Positions in the document are local to their blocks. Count every
+    // preceding UTF-16 code unit and newline in the platform selection.
+    final text =
+        editableNodes.map((node) => node.delta!.toPlainText()).join('\n');
+    final start = nodes.first.delta == null ? 0 : range.start.offset;
+    final last = nodes.last.delta;
+    final end = last == null
+        ? text.length
+        : text.length - last.length + range.end.offset;
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection(baseOffset: start, extentOffset: end),
+      composing: composingTextRange,
+    );
   }
 
   void _onFocusChanged() {

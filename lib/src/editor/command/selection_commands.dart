@@ -50,6 +50,7 @@ extension SelectionTransform on EditorState {
   /// For the other cases, this function just deletes all the nodes.
   Future<bool> deleteSelection(
     Selection selection, {
+    ApplyOptions options = const ApplyOptions(),
     List<String> ignoreNodeTypes = const [
       TableCellBlockKeys.type,
     ],
@@ -183,7 +184,7 @@ extension SelectionTransform on EditorState {
         .debug(transaction.operations.map((e) => e.toString()).toString());
 
     // Apply the transaction.
-    await apply(transaction);
+    await apply(transaction, options: options);
 
     return true;
   }
