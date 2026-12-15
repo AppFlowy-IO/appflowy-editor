@@ -200,10 +200,19 @@ class EditorState {
       PropertyValueNotifier<List<RemoteSelection>>([]);
 
   /// Sets the selection of the editor.
-  set selection(Selection? value) {
-    // clear the toggled style when the selection is changed.
+  set selection(Selection? value) => _setSelection(value);
+
+  void _setSelection(Selection? value, {bool fromTextInput = false}) {
     if (selectionNotifier.value != value) {
-      _toggledStyle.clear();
+      // Typing can insert, replace or delete marked text. Slicing carries
+      // ordinary styles forward, but stops at the edge of inline code.
+      if (fromTextInput && value != null) {
+        _toggledStyle.removeWhere(
+          (key, _) => !AppFlowyRichTextKeys.partialSliced.contains(key),
+        );
+      } else {
+        _toggledStyle.clear();
+      }
     }
 
     // reset slice flag
@@ -509,7 +518,10 @@ class EditorState {
         if (transaction.selectionExtraInfo != null) {
           selectionExtraInfo = transaction.selectionExtraInfo;
         }
-        selection = transaction.afterSelection;
+        _setSelection(
+          transaction.afterSelection,
+          fromTextInput: options.composing != null,
+        );
       }
     }
 
@@ -731,7 +743,11 @@ class EditorState {
     final item = undoManager.record(
       transaction,
       source,
-      composing: PlatformExtension.isDesktop ? options.composing : null,
+      // A mobile IME can pause between marking a reading and confirming it
+      // for longer than the typing timer, just like a desktop IME.
+      composing: PlatformExtension.isDesktop || PlatformExtension.isMobile
+          ? options.composing
+          : null,
     );
 
     // Only debounce-seal for user edits (grouping consecutive keystrokes).

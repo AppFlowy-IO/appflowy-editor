@@ -19,7 +19,10 @@ void main() {
   Future<void> edit(String value, {int? composingFrom}) async {
     final oldValue = TextEditingValue(
       text: text(),
-      selection: TextSelection.collapsed(offset: state.selection!.start.offset),
+      selection: TextSelection(
+        baseOffset: state.selection!.start.offset,
+        extentOffset: state.selection!.end.offset,
+      ),
     );
     final newValue = TextEditingValue(
       text: value,
@@ -67,6 +70,39 @@ void main() {
     state.undoManager.redo();
     expect(text(), '$prefix日本!');
   });
+
+  for (final (reading, candidate) in [
+    ('zhong', '中'),
+    ('にほん', '日本'),
+    ('ㄇㄠ', '貓'),
+    ('회의', '회의'),
+  ]) {
+    testWidgets('undo restores the selected text after converting $reading',
+        (tester) async {
+      const prefix = '前🦊 ';
+      const original = '$prefix舊📌';
+      await edit(original);
+      await tester.pump(state.minHistoryItemDuration);
+      final selection = Selection.single(
+        path: [0],
+        startOffset: prefix.length,
+        endOffset: original.length,
+      );
+      state.selection = selection;
+      await edit(prefix + reading[0], composingFrom: prefix.length);
+      await tester.pump(state.minHistoryItemDuration);
+      await edit(prefix + reading, composingFrom: prefix.length);
+      await tester.pump(state.minHistoryItemDuration);
+      await edit(prefix + candidate);
+
+      state.undoManager.undo();
+      expect(text(), original);
+      expect(state.selection, selection);
+      state.undoManager.redo();
+      expect(text(), prefix + candidate);
+      expect(state.selection!.start.offset, text().length);
+    });
+  }
 
   testWidgets('unmarking unchanged text ends the composition', (tester) async {
     await edit('ㅎ', composingFrom: 0);
@@ -125,5 +161,69 @@ void main() {
     expect(text(), 'ab');
     state.undoManager.undo();
     expect(text(), isEmpty);
+  });
+
+  for (final (action, reading, candidate) in [
+    ('converting a reading', 'にほん', '日本'),
+    ('expanding a reading', 'し', '仕事'),
+    ('cancelling a reading', 'ni', ''),
+  ]) {
+    testWidgets('keep toggled inline code after $action', (tester) async {
+      await edit('前 ');
+      state.updateToggledStyle(AppFlowyRichTextKeys.code, true);
+      await edit('前 $reading', composingFrom: 2);
+      await edit('前 $candidate');
+      await edit('前 ${candidate}x');
+      await tester.pump(state.minHistoryItemDuration);
+
+      expect(state.document.first!.delta!.toJson(), [
+        {'insert': '前 '},
+        {
+          'insert': '${candidate}x',
+          'attributes': {'code': true},
+        },
+      ]);
+      state.selection = Selection.collapsed(Position(path: [0]));
+      expect(state.toggledStyle, isEmpty);
+    });
+  }
+
+  testWidgets('a second conversion keeps code after a candidate preview',
+      (tester) async {
+    state.updateToggledStyle(AppFlowyRichTextKeys.code, true);
+    await edit('zhong', composingFrom: 0);
+    await edit('中', composingFrom: 0);
+    await edit('中');
+    await edit('中wen', composingFrom: 1);
+    await edit('中文');
+
+    expect(state.document.first!.delta!.toJson(), [
+      {
+        'insert': '中文',
+        'attributes': {'code': true},
+      },
+    ]);
+  });
+
+  testWidgets('conversion keeps code alongside inherited formatting',
+      (tester) async {
+    state.updateToggledStyle(AppFlowyRichTextKeys.bold, true);
+    await edit('前 ');
+    state.updateToggledStyle(AppFlowyRichTextKeys.code, true);
+    await edit('前 nihao', composingFrom: 2);
+    await edit('前 你好');
+    await edit('前 你好x');
+    await tester.pump(state.minHistoryItemDuration);
+
+    expect(state.document.first!.delta!.toJson(), [
+      {
+        'insert': '前 ',
+        'attributes': {'bold': true},
+      },
+      {
+        'insert': '你好x',
+        'attributes': {'bold': true, 'code': true},
+      },
+    ]);
   });
 }
