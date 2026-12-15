@@ -169,6 +169,7 @@ class UndoManager {
       before: _composition?.before ?? transaction.beforeSelection,
       after: transaction.afterSelection,
     );
+
     return composing.isCollapsed ? finishComposition() : null;
   }
 
@@ -193,6 +194,7 @@ class UndoManager {
       ..afterSelection = pending.after
       ..seal();
     undoStack.push(item);
+
     return item;
   }
 

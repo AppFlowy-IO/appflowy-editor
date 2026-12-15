@@ -67,7 +67,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
       canTap: (details) {
         enableIMEShortcuts = true;
         focusNode.requestFocus();
-        _closeTextInputService();
+        closeKeyboard();
 
         return true;
       },
@@ -85,7 +85,8 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
   @override
   void dispose() {
-    _closeTextInputService();
+    editorState.undoManager.finishComposition();
+    textInputService.close();
     editorState.selectionNotifier.removeListener(_onSelectionChanged);
     editorState.service.selectionService.unregisterGestureInterceptor(
       'keyboard',
@@ -121,15 +122,10 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     enableKeyboardShortcuts = false;
   }
 
-  void _closeTextInputService() {
-    editorState.undoManager.finishComposition();
-    textInputService.close();
-  }
-
-  // Used in mobile only
   @override
   void closeKeyboard() {
-    _closeTextInputService();
+    editorState.undoManager.finishComposition();
+    textInputService.close();
   }
 
   // Used in mobile only
@@ -228,7 +224,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     enableIMEShortcuts = true;
 
     if (selection == null) {
-      _closeTextInputService();
+      closeKeyboard();
     } else {
       // For the deletion, we should attach the text input service immediately.
       _attachTextInputService(selection);
@@ -337,7 +333,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
       if (children != null && !children.contains(focusNode)) {
         editorState.selection = null;
       }
-      _closeTextInputService();
+      closeKeyboard();
     }
   }
 
