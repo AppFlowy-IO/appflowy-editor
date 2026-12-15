@@ -126,4 +126,68 @@ void main() {
     state.undoManager.undo();
     expect(text(), isEmpty);
   });
+
+  for (final (action, reading, candidate) in [
+    ('converting a reading', 'にほん', '日本'),
+    ('expanding a reading', 'し', '仕事'),
+    ('cancelling a reading', 'ni', ''),
+  ]) {
+    testWidgets('keep toggled inline code after $action', (tester) async {
+      await edit('前 ');
+      state.updateToggledStyle(AppFlowyRichTextKeys.code, true);
+      await edit('前 $reading', composingFrom: 2);
+      await edit('前 $candidate');
+      await edit('前 ${candidate}x');
+      await tester.pump(state.minHistoryItemDuration);
+
+      expect(state.document.first!.delta!.toJson(), [
+        {'insert': '前 '},
+        {
+          'insert': '${candidate}x',
+          'attributes': {'code': true},
+        },
+      ]);
+      state.selection = Selection.collapsed(Position(path: [0]));
+      expect(state.toggledStyle, isEmpty);
+    });
+  }
+
+  testWidgets('a second conversion keeps code after a candidate preview',
+      (tester) async {
+    state.updateToggledStyle(AppFlowyRichTextKeys.code, true);
+    await edit('zhong', composingFrom: 0);
+    await edit('中', composingFrom: 0);
+    await edit('中');
+    await edit('中wen', composingFrom: 1);
+    await edit('中文');
+
+    expect(state.document.first!.delta!.toJson(), [
+      {
+        'insert': '中文',
+        'attributes': {'code': true},
+      },
+    ]);
+  });
+
+  testWidgets('conversion keeps code alongside inherited formatting',
+      (tester) async {
+    state.updateToggledStyle(AppFlowyRichTextKeys.bold, true);
+    await edit('前 ');
+    state.updateToggledStyle(AppFlowyRichTextKeys.code, true);
+    await edit('前 nihao', composingFrom: 2);
+    await edit('前 你好');
+    await edit('前 你好x');
+    await tester.pump(state.minHistoryItemDuration);
+
+    expect(state.document.first!.delta!.toJson(), [
+      {
+        'insert': '前 ',
+        'attributes': {'bold': true},
+      },
+      {
+        'insert': '你好x',
+        'attributes': {'bold': true, 'code': true},
+      },
+    ]);
+  });
 }

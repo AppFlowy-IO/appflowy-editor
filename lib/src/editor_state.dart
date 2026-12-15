@@ -200,10 +200,19 @@ class EditorState {
       PropertyValueNotifier<List<RemoteSelection>>([]);
 
   /// Sets the selection of the editor.
-  set selection(Selection? value) {
-    // clear the toggled style when the selection is changed.
+  set selection(Selection? value) => _setSelection(value);
+
+  void _setSelection(Selection? value, {bool fromTextInput = false}) {
     if (selectionNotifier.value != value) {
-      _toggledStyle.clear();
+      // Typing can insert, replace or delete marked text. Slicing carries
+      // ordinary styles forward, but stops at the edge of inline code.
+      if (fromTextInput && value != null) {
+        _toggledStyle.removeWhere(
+          (key, _) => !AppFlowyRichTextKeys.partialSliced.contains(key),
+        );
+      } else {
+        _toggledStyle.clear();
+      }
     }
 
     // reset slice flag
@@ -509,7 +518,10 @@ class EditorState {
         if (transaction.selectionExtraInfo != null) {
           selectionExtraInfo = transaction.selectionExtraInfo;
         }
-        selection = transaction.afterSelection;
+        _setSelection(
+          transaction.afterSelection,
+          fromTextInput: options.composing != null,
+        );
       }
     }
 

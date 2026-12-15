@@ -56,7 +56,13 @@ Future<void> onReplace(
       ),
     );
     transaction
-      ..replaceText(node, start, length, replacement.replacementText)
+      ..replaceText(
+        node,
+        start,
+        length,
+        replacement.replacementText,
+        toggledAttributes: editorState.toggledStyle,
+      )
       ..afterSelection = afterSelection;
     await editorState.apply(
       transaction,
