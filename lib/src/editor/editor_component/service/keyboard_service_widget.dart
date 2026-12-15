@@ -89,7 +89,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
       key: 'keyboard',
       canTap: (details) {
         focusNode.requestFocus();
-        _closeTextInputService();
+        closeKeyboard();
 
         return true;
       },
@@ -108,7 +108,8 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
   @override
   void dispose() {
     _composingNode = null;
-    _closeTextInputService();
+    editorState.undoManager.finishComposition();
+    textInputService.close();
     editorState.selectionNotifier.removeListener(_onSelectionChanged);
     editorState.service.selectionService.unregisterGestureInterceptor(
       'keyboard',
@@ -144,15 +145,10 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     enableKeyboardShortcuts = false;
   }
 
-  void _closeTextInputService() {
-    editorState.undoManager.finishComposition();
-    textInputService.close();
-  }
-
-  // Used in mobile only
   @override
   void closeKeyboard() {
-    _closeTextInputService();
+    editorState.undoManager.finishComposition();
+    textInputService.close();
   }
 
   // Used in mobile only
@@ -254,7 +250,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     final selection = editorState.selection;
 
     if (selection == null) {
-      _closeTextInputService();
+      closeKeyboard();
     } else {
       _syncComposingNode(selection);
       // For the deletion, we should attach the text input service immediately.
@@ -381,7 +377,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
       if (children != null && !children.contains(focusNode)) {
         editorState.selection = null;
       }
-      _closeTextInputService();
+      closeKeyboard();
     }
   }
 

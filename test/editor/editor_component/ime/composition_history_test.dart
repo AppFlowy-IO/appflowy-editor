@@ -32,10 +32,13 @@ void main() {
     switch (delta) {
       case TextEditingDeltaInsertion():
         await onInsert(delta, state, []);
+
       case TextEditingDeltaReplacement():
         await onReplace(delta, state, []);
+
       case TextEditingDeltaDeletion():
         await onDelete(delta, state);
+
       case TextEditingDeltaNonTextUpdate():
         await onNonTextUpdate(delta, state, []);
     }
