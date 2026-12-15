@@ -25,7 +25,7 @@ dependencies:
   # (an archive >=4.1.0 API) while `pdf` caps archive below 4.1.0.
   image: ">=4.10.0 <4.11.0"
   intl: "^0.20.2"
-  keyboard_height_plugin: "^0.1.5"
+  keyboard_height_plugin: ^0.2.0
   logging: "^1.2.0"
   markdown: "^7.2.1"
   nanoid: "^1.0.0"
