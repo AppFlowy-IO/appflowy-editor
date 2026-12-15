@@ -59,7 +59,10 @@ Future<void> onReplace(
     transaction
       ..replaceText(node, start, length, replacement.replacementText)
       ..afterSelection = afterSelection;
-    await editorState.apply(transaction);
+    await editorState.apply(
+      transaction,
+      options: ApplyOptions(composing: replacement.composing),
+    );
   } else {
     await editorState.deleteSelection(selection);
     // insert the replacement

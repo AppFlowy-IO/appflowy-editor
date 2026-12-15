@@ -41,6 +41,7 @@ class ApplyOptions {
     this.recordUndo = true,
     this.recordRedo = false,
     this.source,
+    this.composing,
     this.inMemoryUpdate = false,
   });
 
@@ -55,6 +56,10 @@ class ApplyOptions {
   /// the legacy `recordUndo` and `recordRedo` flags for determining
   /// how the transaction is recorded in the undo/redo history.
   final TransactionSource? source;
+
+  /// The composing range after a text input delta. An empty range commits
+  /// marked text. Other transactions leave this null.
+  final TextRange? composing;
 
   /// This flag used to determine whether the transaction is in-memory update.
   final bool inMemoryUpdate;
@@ -390,6 +395,10 @@ class EditorState {
 
     this.selection = selection;
 
+    if (reason != SelectionUpdateReason.uiEvent) {
+      completer.complete();
+    }
+
     return completer.future;
   }
 
@@ -718,14 +727,17 @@ class EditorState {
     bool skipDebounce,
   ) {
     final source = options.resolvedSource;
-    undoManager.record(transaction, source);
+    final item = undoManager.record(
+      transaction,
+      source,
+      composing: PlatformExtension.isDesktop ? options.composing : null,
+    );
 
     // Only debounce-seal for user edits (grouping consecutive keystrokes).
-    if (source == TransactionSource.userEdit) {
-      if (skipDebounce && undoManager.undoStack.isNonEmpty) {
+    if (source == TransactionSource.userEdit && item != null && !item.sealed) {
+      if (skipDebounce) {
         AppFlowyEditorLog.editor.debug('Seal history item');
-        final last = undoManager.undoStack.last;
-        last.seal();
+        item.seal();
       } else {
         _debouncedSealHistoryItem();
       }

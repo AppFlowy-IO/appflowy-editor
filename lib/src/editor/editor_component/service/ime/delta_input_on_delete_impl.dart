@@ -35,7 +35,10 @@ Future<void> onDelete(
       transaction
         ..deleteText(node, start, length)
         ..afterSelection = afterSelection;
-      await editorState.apply(transaction);
+      await editorState.apply(
+        transaction,
+        options: ApplyOptions(composing: deletion.composing),
+      );
 
       return;
     }
