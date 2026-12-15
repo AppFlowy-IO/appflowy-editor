@@ -425,5 +425,66 @@ void main() async {
       expect(editor.editorState.toggledStyle, isEmpty);
       await editor.dispose();
     });
+
+    // https://github.com/AppFlowy-IO/AppFlowy/issues/8750
+    testWidgets(
+        'keep the toggled code style while typing character by character',
+        (tester) async {
+      const text = 'Run  now';
+      final editor = tester.editor..addParagraph(initialText: text);
+
+      await editor.startTesting();
+      // Run |<caret> now
+      await editor.updateSelection(
+        Selection.single(path: [0], startOffset: 4),
+      );
+
+      Future<void> toggleCode() => editor.pressKey(
+            key: LogicalKeyboardKey.keyE,
+            isControlPressed: !Platform.isMacOS,
+            isMetaPressed: Platform.isMacOS,
+          );
+
+      // A keyboard delivers each typed character as its own insertion.
+      Future<void> type(String text) async {
+        for (final character in text.split('')) {
+          await editor.ime.insertText(character);
+        }
+      }
+
+      await toggleCode();
+      await type('npm');
+      expect(editor.nodeAtPath([0])!.delta!.toJson(), [
+        {"insert": "Run "},
+        {
+          "insert": "npm",
+          "attributes": {"code": true},
+        },
+        {"insert": " now"},
+      ]);
+
+      // Toggling again ends the code text for the following characters.
+      await toggleCode();
+      await type(' i');
+      expect(editor.nodeAtPath([0])!.delta!.toJson(), [
+        {"insert": "Run "},
+        {
+          "insert": "npm",
+          "attributes": {"code": true},
+        },
+        {
+          "insert": " i",
+          "attributes": {"code": false},
+        },
+        {"insert": " now"},
+      ]);
+
+      // Moving the caret clears the toggled style.
+      await editor.updateSelection(
+        Selection.single(path: [0], startOffset: 0),
+      );
+      expect(editor.editorState.toggledStyle, isEmpty);
+      await editor.dispose();
+    });
   });
 }
