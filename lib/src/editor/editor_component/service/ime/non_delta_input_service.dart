@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:appflowy_editor/appflowy_editor.dart';
@@ -315,7 +316,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
       // Update the marked range too, or confirmation consumes the character
       // immediately following it.
       if (value.isComposingRangeValid && !value.composing.isCollapsed) {
-        _deleteFromComposition(value);
+        unawaited(_deleteFromComposition(value));
 
         return;
       }
@@ -349,7 +350,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     }
   }
 
-  void _deleteFromComposition(TextEditingValue value) {
+  Future<void> _deleteFromComposition(TextEditingValue value) async {
     final selection = value.selection;
     final range = value.composing;
     if (selection.start < range.start ||
@@ -362,16 +363,20 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
         ? end - value.text.substring(range.start, end).characters.last.length
         : selection.start;
     final newEnd = range.end - (end - start);
-    apply([
-      TextEditingDeltaDeletion(
-        oldText: value.text,
-        deletedRange: TextRange(start: start, end: end),
-        selection: TextSelection.collapsed(offset: start),
-        composing: newEnd == range.start
-            ? TextRange.empty
-            : TextRange(start: range.start, end: newEnd),
-      ),
-    ]);
+    final deletion = TextEditingDeltaDeletion(
+      oldText: value.text,
+      deletedRange: TextRange(start: start, end: end),
+      selection: TextSelection.collapsed(offset: start),
+      composing: newEnd == range.start
+          ? TextRange.empty
+          : TextRange(start: range.start, end: newEnd),
+    );
+    final applied = await apply([deletion]);
+    // Windows and Linux skip reattaching while the IME owns the text.
+    // Keep the next diff in sync without overwriting a newer platform edit.
+    if (applied && identical(currentTextEditingValue, value)) {
+      currentTextEditingValue = deletion.apply(value);
+    }
   }
 
   @override

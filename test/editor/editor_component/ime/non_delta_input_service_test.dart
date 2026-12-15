@@ -146,6 +146,41 @@ void main() {
       skip: !(PlatformExtension.isWindows || PlatformExtension.isLinux),
     );
 
+    for (final approved in [true, false]) {
+      testWidgets(
+        'marked Backspace without reattaching a client (accepted: $approved)',
+        (tester) async {
+          const before = TextEditingValue(
+            text: ' 前서울後',
+            selection: TextSelection.collapsed(offset: 4),
+            composing: TextRange(start: 2, end: 4),
+          );
+          final service = NonDeltaTextInputService(
+            onInsert: (_) async => true,
+            onDelete: (_) async => approved,
+            onReplace: (_) async => true,
+            onNonTextUpdate: (_) async => true,
+            onPerformAction: (_) async {},
+          )
+            ..currentTextEditingValue = before
+            ..composingTextRange = const TextRange(start: 1, end: 3);
+          addTearDown(service.close);
+          service.performSelector('deleteBackward:');
+          await tester.pump();
+          const after = TextEditingValue(
+            text: ' 前서後',
+            selection: TextSelection.collapsed(offset: 3),
+            composing: TextRange(start: 2, end: 3),
+          );
+          expect(service.currentTextEditingValue, approved ? after : before);
+          expect(
+            service.composingTextRange,
+            TextRange(start: 1, end: approved ? 2 : 3),
+          );
+        },
+      );
+    }
+
     test('actions', () {
       bool onInsert = false,
           onDelete = false,
