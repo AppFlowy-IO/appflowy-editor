@@ -743,7 +743,11 @@ class EditorState {
     final item = undoManager.record(
       transaction,
       source,
-      composing: PlatformExtension.isDesktop ? options.composing : null,
+      // A mobile IME can pause between marking a reading and confirming it
+      // for longer than the typing timer, just like a desktop IME.
+      composing: PlatformExtension.isDesktop || PlatformExtension.isMobile
+          ? options.composing
+          : null,
     );
 
     // Only debounce-seal for user edits (grouping consecutive keystrokes).

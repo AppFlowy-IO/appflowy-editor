@@ -19,7 +19,10 @@ void main() {
   Future<void> edit(String value, {int? composingFrom}) async {
     final oldValue = TextEditingValue(
       text: text(),
-      selection: TextSelection.collapsed(offset: state.selection!.start.offset),
+      selection: TextSelection(
+        baseOffset: state.selection!.start.offset,
+        extentOffset: state.selection!.end.offset,
+      ),
     );
     final newValue = TextEditingValue(
       text: value,
@@ -67,6 +70,39 @@ void main() {
     state.undoManager.redo();
     expect(text(), '$prefix日本!');
   });
+
+  for (final (reading, candidate) in [
+    ('zhong', '中'),
+    ('にほん', '日本'),
+    ('ㄇㄠ', '貓'),
+    ('회의', '회의'),
+  ]) {
+    testWidgets('undo restores the selected text after converting $reading',
+        (tester) async {
+      const prefix = '前🦊 ';
+      const original = '$prefix舊📌';
+      await edit(original);
+      await tester.pump(state.minHistoryItemDuration);
+      final selection = Selection.single(
+        path: [0],
+        startOffset: prefix.length,
+        endOffset: original.length,
+      );
+      state.selection = selection;
+      await edit(prefix + reading[0], composingFrom: prefix.length);
+      await tester.pump(state.minHistoryItemDuration);
+      await edit(prefix + reading, composingFrom: prefix.length);
+      await tester.pump(state.minHistoryItemDuration);
+      await edit(prefix + candidate);
+
+      state.undoManager.undo();
+      expect(text(), original);
+      expect(state.selection, selection);
+      state.undoManager.redo();
+      expect(text(), prefix + candidate);
+      expect(state.selection!.start.offset, text().length);
+    });
+  }
 
   testWidgets('unmarking unchanged text ends the composition', (tester) async {
     await edit('ㅎ', composingFrom: 0);
