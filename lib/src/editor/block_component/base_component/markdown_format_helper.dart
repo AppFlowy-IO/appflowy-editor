@@ -42,26 +42,45 @@ Future<bool> formatMarkdownSymbol(
     return false;
   }
 
-  // Get the text from the start of the document until the selection.
   final delta = node.delta;
   if (delta == null) {
     return false;
   }
-  final text = delta.toPlainText().substring(0, selection.end.offset);
-
-  // If the text doesn't match the predicate, then we don't want to
-  // format it.
-  if (!predicate(node, text, selection)) {
+  // Imported paragraphs can contain several lines in a single delta.
+  final content = delta.toPlainText();
+  final offset = position.offset;
+  final canSplit = node.type == ParagraphBlockKeys.type &&
+      node.children.isEmpty &&
+      node.parent?.type != TableCellBlockKeys.type;
+  final start =
+      canSplit && offset > 0 ? content.lastIndexOf('\n', offset - 1) + 1 : 0;
+  final text = content.substring(start, offset);
+  final localSelection = start == 0
+      ? selection
+      : Selection.single(path: node.path, startOffset: text.length);
+  if (!predicate(node, text, localSelection)) {
     return false;
   }
 
-  final afterSelection = Selection.collapsed(
-    Position(
-      path: node.path,
-    ),
-  );
+  final end = canSplit ? content.indexOf('\n', offset) : -1;
+  Node paragraphSlice(Delta slice) => node.copyWith(
+        attributes: {
+          ...node.attributes,
+          ParagraphBlockKeys.delta: slice.toJson(),
+        },
+      );
 
-  final formattedNodes = nodesBuilder(text, node, delta);
+  final line = start == 0 && end == -1
+      ? delta
+      : delta.slice(start, end == -1 ? null : end);
+  final formattedNodes = [
+    if (start > 0) paragraphSlice(delta.slice(0, start - 1)),
+    ...nodesBuilder(text, node, line),
+    if (end != -1) paragraphSlice(delta.slice(end + 1)),
+  ];
+  final afterSelection = Selection.collapsed(
+    Position(path: start > 0 ? node.path.next : node.path),
+  );
 
   final transaction = editorState.transaction;
   if (_canUpdateNodeTypeInPlace(node, formattedNodes)) {
