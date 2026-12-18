@@ -9,6 +9,49 @@ void main() async {
   });
 
   group('white_space_handler.dart', () {
+    testWidgets('dash before existing Korean text creates a list',
+        (tester) async {
+      final editor = tester.editor..addParagraph(initialText: '개인별 인사고과');
+      await editor.startTesting();
+      await editor.updateSelection(Selection.single(path: [0], startOffset: 0));
+      await editor.pressKey(character: '-');
+      await editor.pressKey(key: LogicalKeyboardKey.space);
+      final node = editor.nodeAtPath([0])!;
+      expect(node.type, BulletedListBlockKeys.type);
+      expect(node.delta!.toPlainText(), '개인별 인사고과');
+      await editor.dispose();
+    });
+
+    for (final marker in ['-', '###']) {
+      testWidgets('space after $marker formats only the current line',
+          (tester) async {
+        const before = '주요 심의 사항';
+        final editor = tester.editor
+          ..addParagraph(initialText: '$before\n$marker개인별 인사고과\n위원회 구성');
+        await editor.startTesting();
+        await editor.updateSelection(
+          Selection.single(
+            path: [0],
+            startOffset: before.length + 1 + marker.length,
+          ),
+        );
+        await editor.pressKey(key: LogicalKeyboardKey.space);
+        expect(editor.nodeAtPath([0])!.delta!.toPlainText(), before);
+        final node = editor.nodeAtPath([1])!;
+        expect(
+          node.type,
+          marker == '-' ? BulletedListBlockKeys.type : HeadingBlockKeys.type,
+        );
+        expect(node.delta!.toPlainText(), '개인별 인사고과');
+        expect(editor.nodeAtPath([2])!.delta!.toPlainText(), '위원회 구성');
+        expect(
+          editor.editorState.selection,
+          Selection.single(path: [1], startOffset: 0),
+        );
+        await editor.dispose();
+      });
+    }
+
     // Before
     //
     // Welcome to Appflowy 😁
