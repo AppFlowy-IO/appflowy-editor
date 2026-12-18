@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:appflowy_editor/appflowy_editor.dart';
+import 'package:appflowy_editor/src/editor/editor_component/service/selection/mobile_selection_service.dart';
 import 'package:appflowy_editor/src/editor/editor_component/service/scroll/auto_scroller.dart';
 import 'package:appflowy_editor/src/editor/util/platform_extension.dart';
 import 'package:appflowy_editor/src/history/undo_manager.dart';
@@ -30,7 +31,6 @@ class EditorStateDebugInfo {
 /// set true to this key to prevent attaching the text service when selection is changed.
 const selectionExtraInfoDoNotAttachTextService =
     'selectionExtraInfoDoNotAttachTextService';
-const _selectionDragModeKey = 'selection_drag_mode';
 
 /// The border radius for selection area rendering.
 /// The type of this value is double.
@@ -41,6 +41,7 @@ class ApplyOptions {
     this.recordUndo = true,
     this.recordRedo = false,
     this.source,
+    this.composing,
     this.inMemoryUpdate = false,
   });
 
@@ -55,6 +56,10 @@ class ApplyOptions {
   /// the legacy `recordUndo` and `recordRedo` flags for determining
   /// how the transaction is recorded in the undo/redo history.
   final TransactionSource? source;
+
+  /// The composing range after a text input delta. An empty range commits
+  /// marked text. Other transactions leave this null.
+  final TextRange? composing;
 
   /// This flag used to determine whether the transaction is in-memory update.
   final bool inMemoryUpdate;
@@ -165,6 +170,21 @@ class EditorState {
   /// The edge offset of the auto scroll.
   double autoScrollEdgeOffset = appFlowyEditorAutoScrollEdgeOffset;
 
+  double _autoScrollTopInset = 0.0;
+
+  /// The height of the area at the top of the screen that is covered by the
+  /// host application and that overlaps the editor.
+  ///
+  /// See [AppFlowyEditor.autoScrollTopInset].
+  double get autoScrollTopInset => _autoScrollTopInset;
+
+  set autoScrollTopInset(double value) {
+    _autoScrollTopInset = value;
+    // the auto scroller resolves the visible area on every scroll tick, so it
+    // has to be kept in sync.
+    autoScroller?.topInset = value;
+  }
+
   /// The style of the editor.
   late EditorStyle editorStyle;
 
@@ -180,10 +200,19 @@ class EditorState {
       PropertyValueNotifier<List<RemoteSelection>>([]);
 
   /// Sets the selection of the editor.
-  set selection(Selection? value) {
-    // clear the toggled style when the selection is changed.
+  set selection(Selection? value) => _setSelection(value);
+
+  void _setSelection(Selection? value, {bool fromTextInput = false}) {
     if (selectionNotifier.value != value) {
-      _toggledStyle.clear();
+      // Typing can insert, replace or delete marked text. Slicing carries
+      // ordinary styles forward, but stops at the edge of inline code.
+      if (fromTextInput && value != null) {
+        _toggledStyle.removeWhere(
+          (key, _) => !AppFlowyRichTextKeys.partialSliced.contains(key),
+        );
+      } else {
+        _toggledStyle.clear();
+      }
     }
 
     // reset slice flag
@@ -255,8 +284,9 @@ class EditorState {
   ///
   /// Use the method [updateToggledStyle] to update key-value pairs
   ///
-  /// NOTES: It only works once;
-  ///   after the selection is changed, the toggled style will be cleared.
+  /// NOTES: Changing the selection clears the toggled style. Typing at the
+  ///   caret keeps the toggled styles that slicing does not carry to the next
+  ///   character, such as inline code.
   UnmodifiableMapView<String, dynamic> get toggledStyle =>
       UnmodifiableMapView<String, dynamic>(_toggledStyle);
   final _toggledStyle = Attributes();
@@ -375,6 +405,10 @@ class EditorState {
 
     this.selection = selection;
 
+    if (reason != SelectionUpdateReason.uiEvent) {
+      completer.complete();
+    }
+
     return completer.future;
   }
 
@@ -484,7 +518,10 @@ class EditorState {
         if (transaction.selectionExtraInfo != null) {
           selectionExtraInfo = transaction.selectionExtraInfo;
         }
-        selection = transaction.afterSelection;
+        _setSelection(
+          transaction.afterSelection,
+          fromTextInput: options.composing != null,
+        );
       }
     }
 
@@ -677,13 +714,11 @@ class EditorState {
         minimumAutoScrollDelta: 0.07,
         maxAutoScrollDelta: 3.5,
         animationDuration: Duration.zero,
+        topInset: autoScrollTopInset,
         onScrollViewScrolled: () {
           _notifyScrollViewScrolledListeners();
           if (!isDesktopOrWeb) {
-            final dynamic dragMode = selectionExtraInfo?[_selectionDragModeKey];
-            final bool isDraggingSelection = dragMode != null &&
-                dragMode.toString() != 'MobileSelectionDragMode.none';
-            if (!isDraggingSelection) {
+            if (!isMobileSelectionDragging(selectionExtraInfo)) {
               return;
             }
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -705,14 +740,21 @@ class EditorState {
     bool skipDebounce,
   ) {
     final source = options.resolvedSource;
-    undoManager.record(transaction, source);
+    final item = undoManager.record(
+      transaction,
+      source,
+      // A mobile IME can pause between marking a reading and confirming it
+      // for longer than the typing timer, just like a desktop IME.
+      composing: PlatformExtension.isDesktop || PlatformExtension.isMobile
+          ? options.composing
+          : null,
+    );
 
     // Only debounce-seal for user edits (grouping consecutive keystrokes).
-    if (source == TransactionSource.userEdit) {
-      if (skipDebounce && undoManager.undoStack.isNonEmpty) {
+    if (source == TransactionSource.userEdit && item != null && !item.sealed) {
+      if (skipDebounce) {
         AppFlowyEditorLog.editor.debug('Seal history item');
-        final last = undoManager.undoStack.last;
-        last.seal();
+        item.seal();
       } else {
         _debouncedSealHistoryItem();
       }

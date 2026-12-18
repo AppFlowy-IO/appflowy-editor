@@ -11,20 +11,19 @@ Future<void> onReplace(
 ) async {
   AppFlowyEditorLog.input.debug('onReplace: $replacement');
 
-  // delete the selection
   final selection = editorState.selection;
   if (selection == null) {
     return;
   }
 
   if (selection.isSingle) {
-    final execution = await executeCharacterShortcutEvent(
-      editorState,
-      replacement.replacementText,
-      characterShortcutEvents,
-    );
-
-    if (execution) {
+    // A replacement can be an intermediate IME candidate, including "/".
+    if (replacement.composing.isCollapsed &&
+        await executeCharacterShortcutEvent(
+          editorState,
+          replacement.replacementText,
+          characterShortcutEvents,
+        )) {
       return;
     }
 
@@ -57,11 +56,23 @@ Future<void> onReplace(
       ),
     );
     transaction
-      ..replaceText(node, start, length, replacement.replacementText)
+      ..replaceText(
+        node,
+        start,
+        length,
+        replacement.replacementText,
+        toggledAttributes: editorState.toggledStyle,
+      )
       ..afterSelection = afterSelection;
-    await editorState.apply(transaction);
+    await editorState.apply(
+      transaction,
+      options: ApplyOptions(composing: replacement.composing),
+    );
   } else {
-    await editorState.deleteSelection(selection);
+    await editorState.deleteSelection(
+      selection,
+      options: ApplyOptions(composing: replacement.composing),
+    );
     // insert the replacement
     final insertion = replacement.toInsertion();
     await onInsert(

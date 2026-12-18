@@ -23,7 +23,7 @@ Uint8List dataFromBase64String(String base64String) {
 bool isBase64ImageSource(String source) =>
     isBase64(source) ||
     RegExp(
-      r'^data:image/[^;]+;base64,',
+      '^data:image/[^;]+;base64,',
       caseSensitive: false,
     ).hasMatch(source);
 

@@ -41,17 +41,21 @@ Future<void> onInsert(
     return;
   }
 
-  if (!selection.isCollapsed) {
-    await editorState.deleteSelection(selection);
+  // A single-block insertion preserves all old text. The IME may select
+  // the preedit or leave the caret at its start, even on the commit update.
+  var insertOffset = insertion.insertionOffset;
+  if (!selection.isSingle) {
+    await editorState.deleteSelection(
+      selection,
+      options: ApplyOptions(composing: insertion.composing),
+    );
+    selection = editorState.selection;
+    if (selection == null || !selection.isCollapsed) {
+      return;
+    }
+    insertOffset = selection.startIndex;
   }
 
-  selection = editorState.selection?.normalized;
-  if (selection == null || !selection.isCollapsed) {
-    return;
-  }
-
-  // IME
-  // single line
   final node = editorState.getNodeAtPath(selection.start.path);
   if (node == null) {
     return;
@@ -81,11 +85,14 @@ Future<void> onInsert(
   final transaction = editorState.transaction
     ..insertText(
       node,
-      selection.startIndex,
+      insertOffset,
       textInserted,
       toggledAttributes: editorState.toggledStyle,
       sliceAttributes: editorState.sliceUpcomingAttributes,
     )
     ..afterSelection = afterSelection;
-  await editorState.apply(transaction);
+  await editorState.apply(
+    transaction,
+    options: ApplyOptions(composing: insertion.composing),
+  );
 }

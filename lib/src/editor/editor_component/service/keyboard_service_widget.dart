@@ -25,25 +25,83 @@ class KeyboardServiceWidget extends StatefulWidget {
   final List<CharacterShortcutEvent> characterShortcutEvents;
   final Widget child;
 
+  /// Whether this editor currently owns an attached platform input connection.
+  static bool hasAttachedInput(EditorState editorState) {
+    final keyboard = editorState.service.keyboardService;
+
+    return keyboard is KeyboardServiceWidgetState &&
+        keyboard.textInputService.attached;
+  }
+
   @override
   State<KeyboardServiceWidget> createState() => KeyboardServiceWidgetState();
 }
 
-@visibleForTesting
 class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     implements AppFlowyKeyboardService {
   late final SelectionGestureInterceptor interceptor;
   late final EditorState editorState = context.read<EditorState>();
-  late final TextInputService textInputService;
+  late final NonDeltaTextInputService textInputService;
+  KeyEventResult Function(KeyEvent)? selectionMenuKeyHandler;
   late final FocusNode focusNode;
 
   final List<AppFlowyKeyboardServiceInterceptor> interceptors = [];
+  // The document owns the composing node.
+  // ignore: dispose_fields
+  Node? _composingNode;
+
+  _BlockComposition? _blockComposition;
+
+  // An IME can cancel by restoring the original platform value. Inserting
+  // that string literally would flatten distinct blocks into one paragraph.
+  bool _restoreCancelledBlocks(TextEditingDelta delta) {
+    if (!delta.composing.isCollapsed) {
+      final selection = editorState.selection;
+      if (selection != null && !selection.isSingle) {
+        final nodes = editorState.getNodesInSelection(selection.normalized);
+        _blockComposition = _BlockComposition(delta.oldText, nodes);
+      }
+
+      return false;
+    }
+
+    final original = _blockComposition;
+    _blockComposition = null;
+    if (original == null) return false;
+    final restored = delta.apply(TextEditingValue(text: delta.oldText));
+
+    if (restored.text != original.text) return false;
+
+    return editorState.undoManager.cancelBlockComposition(
+      caret: original.caretFor(restored.selection),
+    );
+  }
+
+  TextRange? composingRangeFor(Node node) => identical(node, _composingNode)
+      ? textInputService.composingTextRange
+      : null;
+
+  void _onComposingRangeChanged(TextRange? range) {
+    if (editorState.isDisposed) {
+      return;
+    }
+    final previousNode = _composingNode;
+    final selection = editorState.selection;
+    _composingNode = range != null &&
+            range.isValid &&
+            !range.isCollapsed &&
+            selection != null &&
+            selection.isSingle
+        ? editorState.getNodeAtPath(selection.start.path)
+        : null;
+    if (!identical(previousNode, _composingNode)) {
+      previousNode?.notify();
+    }
+    _composingNode?.notify();
+  }
 
   // previous selection
   Selection? previousSelection;
-
-  // use for IME only
-  bool enableIMEShortcuts = true;
 
   // use for hardware keyboard only
   bool enableKeyboardShortcuts = true;
@@ -57,9 +115,8 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     interceptor = SelectionGestureInterceptor(
       key: 'keyboard',
       canTap: (details) {
-        enableIMEShortcuts = true;
         focusNode.requestFocus();
-        textInputService.close();
+        closeKeyboard();
 
         return true;
       },
@@ -77,6 +134,8 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
   @override
   void dispose() {
+    _composingNode = null;
+    editorState.undoManager.finishComposition();
     textInputService.close();
     editorState.selectionNotifier.removeListener(_onSelectionChanged);
     editorState.service.selectionService.unregisterGestureInterceptor(
@@ -113,9 +172,10 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     enableKeyboardShortcuts = false;
   }
 
-  // Used in mobile only
   @override
   void closeKeyboard() {
+    _blockComposition = null;
+    editorState.undoManager.finishComposition();
     textInputService.close();
   }
 
@@ -165,16 +225,21 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
 
   /// handle hardware keyboard
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    final menuHandler = selectionMenuKeyHandler;
+    if (menuHandler != null) {
+      return menuHandler(event);
+    }
+
     if (!enableKeyboardShortcuts) {
       return KeyEventResult.ignored;
     }
 
-    if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
-        !enableIMEShortcuts) {
-      if (textInputService.composingTextRange != TextRange.empty) {
-        return KeyEventResult.skipRemainingHandlers;
-      }
+    final composing = textInputService.composingTextRange;
+    if (composing != null && composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.skipRemainingHandlers;
+    }
 
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
 
@@ -212,14 +277,13 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     // attach the delta text input service if needed
     final selection = editorState.selection;
 
-    enableIMEShortcuts = true;
-
     if (selection == null) {
-      textInputService.close();
+      closeKeyboard();
     } else {
+      _syncComposingNode(selection);
       // For the deletion, we should attach the text input service immediately.
       _attachTextInputService(selection);
-      _updateCaretPosition(selection);
+      _scheduleCaretUpdate();
 
       if (editorState.selectionUpdateReason == SelectionUpdateReason.uiEvent) {
         focusNode.requestFocus();
@@ -232,6 +296,27 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     }
 
     previousSelection = selection;
+  }
+
+  void _syncComposingNode(Selection selection) {
+    final range = textInputService.composingTextRange;
+    if (range == null || !range.isValid || range.isCollapsed) {
+      return;
+    }
+
+    // A replacement across blocks only has a composing node after
+    // the transaction has merged the selection into one paragraph.
+    if (_composingNode == null && selection.isSingle) {
+      _onComposingRangeChanged(range);
+    } else if (!selection.isSingle ||
+        !identical(
+          _composingNode,
+          editorState.getNodeAtPath(selection.start.path),
+        )) {
+      // Range offsets are local to a block. A move to another block must
+      // allow its editing value to reach the IME.
+      textInputService.clearComposingTextRange();
+    }
   }
 
   void _attachTextInputService(Selection selection) {
@@ -252,20 +337,16 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
               widget.contentInsertionConfiguration?.allowedMimeTypes ?? [],
         ),
       );
-      // disable shortcuts when the IME active
-      enableIMEShortcuts = textEditingValue.composing == TextRange.empty;
-    } else {
-      enableIMEShortcuts = true;
     }
   }
 
   // This function is used to get the current text editing value of the editor
   // based on the given selection.
   TextEditingValue? _getCurrentTextEditingValue(Selection selection) {
-    // Get all the editable nodes in the selection.
-    final editableNodes = editorState
-        .getNodesInSelection(selection)
-        .where((element) => element.delta != null);
+    // The IME sees one string in document order, even for a backward drag.
+    final range = selection.normalized;
+    final nodes = editorState.getNodesInSelection(range);
+    final editableNodes = nodes.where((node) => node.delta != null);
 
     // if the selection is inline and the selection is updated by ui event,
     // we should clear the composing range on Android.
@@ -280,27 +361,23 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     // Get the composing text range.
     final composingTextRange =
         textInputService.composingTextRange ?? TextRange.empty;
-    if (editableNodes.isNotEmpty) {
-      // Get the text by concatenating all the editable nodes in the selection.
-      var text = editableNodes.fold<String>(
-        '',
-        (sum, editableNode) => '$sum${editableNode.delta!.toPlainText()}\n',
-      );
+    if (editableNodes.isEmpty) return null;
 
-      // Remove the last '\n'.
-      text = text.substring(0, text.length - 1);
+    // Positions in the document are local to their blocks. Count every
+    // preceding UTF-16 code unit and newline in the platform selection.
+    final text =
+        editableNodes.map((node) => node.delta!.toPlainText()).join('\n');
+    final start = nodes.first.delta == null ? 0 : range.start.offset;
+    final last = nodes.last.delta;
+    final end = last == null
+        ? text.length
+        : text.length - last.length + range.end.offset;
 
-      return TextEditingValue(
-        text: text,
-        selection: TextSelection(
-          baseOffset: selection.startIndex,
-          extentOffset: selection.endIndex,
-        ),
-        composing: composingTextRange,
-      );
-    }
-
-    return null;
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection(baseOffset: start, extentOffset: end),
+      composing: composingTextRange,
+    );
   }
 
   void _onFocusChanged() {
@@ -324,7 +401,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
       if (children != null && !children.contains(focusNode)) {
         editorState.selection = null;
       }
-      textInputService.close();
+      closeKeyboard();
     }
   }
 
@@ -338,7 +415,23 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     }
   }
 
-  // only verify on macOS.
+  bool _caretUpdateScheduled = false;
+
+  void _scheduleCaretUpdate() {
+    if (_caretUpdateScheduled) {
+      return;
+    }
+    // Transactions publish the selection before the paragraph lays out the
+    // new text. Read the latest selection and caret together after layout.
+    _caretUpdateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _caretUpdateScheduled = false;
+      if (mounted && !editorState.isDisposed && textInputService.attached) {
+        _updateCaretPosition(editorState.selection);
+      }
+    });
+  }
+
   void _updateCaretPosition(Selection? selection) {
     if (selection == null || !selection.isCollapsed) {
       return;
@@ -362,14 +455,20 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
     }
   }
 
+  List<CharacterShortcutEvent> get _characterShortcutEvents =>
+      textInputService.selectionMenuInputObserver == null
+          ? widget.characterShortcutEvents
+          : const [];
+
   NonDeltaTextInputService buildTextInputService() {
     return NonDeltaTextInputService(
+      onComposingRangeChanged: _onComposingRangeChanged,
       onInsert: (insertion) async {
         for (final interceptor in interceptors) {
           final result = await interceptor.interceptInsert(
             insertion,
             editorState,
-            widget.characterShortcutEvents,
+            _characterShortcutEvents,
           );
           if (result) {
             AppFlowyEditorLog.input.info(
@@ -380,10 +479,11 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           }
         }
 
+        if (_restoreCancelledBlocks(insertion)) return true;
         await onInsert(
           insertion,
           editorState,
-          widget.characterShortcutEvents,
+          _characterShortcutEvents,
         );
 
         return true;
@@ -403,6 +503,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           }
         }
 
+        if (_restoreCancelledBlocks(deletion)) return true;
         await onDelete(
           deletion,
           editorState,
@@ -415,7 +516,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           final result = await interceptor.interceptReplace(
             replacement,
             editorState,
-            widget.characterShortcutEvents,
+            _characterShortcutEvents,
           );
           if (result) {
             AppFlowyEditorLog.input.info(
@@ -426,10 +527,11 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           }
         }
 
+        if (_restoreCancelledBlocks(replacement)) return true;
         await onReplace(
           replacement,
           editorState,
-          widget.characterShortcutEvents,
+          _characterShortcutEvents,
         );
 
         return true;
@@ -439,7 +541,7 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           final result = await interceptor.interceptNonTextUpdate(
             nonTextUpdate,
             editorState,
-            widget.characterShortcutEvents,
+            _characterShortcutEvents,
           );
           if (result) {
             AppFlowyEditorLog.input.info(
@@ -450,10 +552,13 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
           }
         }
 
+        if (nonTextUpdate.composing.isCollapsed) {
+          _blockComposition = null;
+        }
         await onNonTextUpdate(
           nonTextUpdate,
           editorState,
-          widget.characterShortcutEvents,
+          _characterShortcutEvents,
         );
 
         return true;
@@ -500,5 +605,31 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
       },
       contentInsertionConfiguration: widget.contentInsertionConfiguration,
     );
+  }
+}
+
+// Save positions before the merge removes the selected nodes. Newlines in
+// the platform string can also be soft breaks inside a single block.
+class _BlockComposition {
+  _BlockComposition(this.text, Iterable<Node> nodes)
+      : _ends = [
+          for (final node in nodes)
+            if (node.delta != null)
+              Position(path: node.path, offset: node.delta!.length),
+        ];
+
+  final String text;
+  final List<Position> _ends;
+
+  // An IME can cancel with a caret instead of reselecting the original range.
+  Position? caretFor(TextSelection selection) {
+    if (!selection.isValid || !selection.isCollapsed) return null;
+    var offset = selection.start;
+    for (final end in _ends) {
+      if (offset <= end.offset) return end.copyWith(offset: offset);
+      offset -= end.offset + 1; // Newline between blocks.
+    }
+
+    return null;
   }
 }

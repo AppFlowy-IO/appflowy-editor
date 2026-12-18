@@ -1,6 +1,8 @@
 import 'package:appflowy_editor/appflowy_editor.dart';
-import 'package:appflowy_editor_plugins/appflowy_editor_plugins.dart';
-import 'package:example/pages/markdown/markdown_code_block_parser.dart';
+import 'package:appflowy_editor_plugins/appflowy_editor_plugins.dart'
+    as plugins;
+import 'package:example/pages/markdown/markdown_code_block_parser.dart'
+    as example;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -69,7 +71,7 @@ class _MarkdownEditorState extends State<MarkdownEditor> {
               editable: false,
               blockComponentBuilders: {
                 ...standardBlockComponentBuilderMap,
-                CodeBlockKeys.type: CodeBlockComponentBuilder(),
+                plugins.CodeBlockKeys.type: plugins.CodeBlockComponentBuilder(),
               },
             ),
           ),
@@ -93,7 +95,7 @@ class _MarkdownEditorState extends State<MarkdownEditor> {
     final document = markdownToDocument(
       controller.text,
       markdownParsers: [
-        const MarkdownCodeBlockParserV2(),
+        const example.MarkdownCodeBlockParserV2(),
       ],
     );
     setState(() {

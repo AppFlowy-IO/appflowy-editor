@@ -24,14 +24,23 @@ class Diff {
 }
 
 /* Get diff operation between old text and new text */
-Diff getDiff(String oldText, String newText, int cursorPosition) {
+Diff getDiff(
+  String oldText,
+  String newText,
+  int cursorPosition, {
+  bool composing = false,
+}) {
   var end = oldText.length;
   final delta = newText.length - end;
   final limit = math.max(0, cursorPosition - delta);
 
-  while (end > limit &&
-      oldText[end - 1] == newText[end + delta - 1] &&
-      !newText.startsWith(oldText)) {
+  // A preedit can leave the caret at its start. Otherwise the caret
+  // disambiguates repeated characters, which may have different styles.
+  if ((composing || cursorPosition < delta) && newText.startsWith(oldText)) {
+    return Diff(end, '', newText.substring(end));
+  }
+
+  while (end > limit && oldText[end - 1] == newText[end + delta - 1]) {
     end--;
   }
 
@@ -70,11 +79,7 @@ List<TextEditingDelta> getTextEditingDeltas(
     ];
   }
   final currentText = oldValue.text;
-  final diff = getDiff(
-    currentText,
-    newValue.text,
-    newValue.selection.extentOffset,
-  );
+  final diff = _editingDiff(oldValue, newValue);
   if (diff.inserted.isNotEmpty && diff.deleted.isEmpty) {
     return [
       TextEditingDeltaInsertion(
@@ -120,4 +125,34 @@ List<TextEditingDelta> getTextEditingDeltas(
     ];
   }
   throw UnsupportedError('Unknown diff: $diff');
+}
+
+// A cross-block replacement deletes the entire document selection before
+// inserting. A minimal diff would drop a matching prefix from the insertion.
+Diff _editingDiff(TextEditingValue before, TextEditingValue after) {
+  final range = before.selection;
+  if (range.isValid &&
+      !range.isCollapsed &&
+      range.end <= before.text.length &&
+      before.text != after.text &&
+      range.textInside(before.text).contains('\n')) {
+    final suffix = range.textAfter(before.text);
+    final end = after.text.length - suffix.length;
+    if (end >= range.start &&
+        after.text.startsWith(range.textBefore(before.text)) &&
+        after.text.endsWith(suffix)) {
+      return Diff(
+        range.start,
+        range.textInside(before.text),
+        after.text.substring(range.start, end),
+      );
+    }
+  }
+
+  return getDiff(
+    before.text,
+    after.text,
+    after.selection.extentOffset,
+    composing: !after.composing.isCollapsed,
+  );
 }

@@ -1,10 +1,15 @@
 import 'dart:collection';
+import 'dart:ui' show TextRange;
 
+import 'package:appflowy_editor/src/core/document/path.dart';
+import 'package:appflowy_editor/src/core/location/position.dart';
 import 'package:appflowy_editor/src/core/location/selection.dart';
 import 'package:appflowy_editor/src/core/transform/operation.dart';
 import 'package:appflowy_editor/src/core/transform/transaction.dart';
+import 'package:appflowy_editor/src/editor/block_component/base_component_keys.dart';
 import 'package:appflowy_editor/src/editor_state.dart';
 import 'package:appflowy_editor/src/infra/log.dart';
+import 'package:collection/collection.dart';
 
 /// Describes the origin of a transaction for undo/redo recording.
 enum TransactionSource {
@@ -109,17 +114,42 @@ class UndoManager {
   final FixedSizeStack undoStack;
   final FixedSizeStack redoStack;
   EditorState? state;
+  ({HistoryItem item, UpdateOperation? update})? _composition;
 
   /// Record a transaction into the appropriate stack based on [source].
   ///
   /// Returns the [HistoryItem] that was created or updated, or null
-  /// if the source is [TransactionSource.none].
+  /// for uncommitted input or [TransactionSource.none].
   HistoryItem? record(
     Transaction transaction,
-    TransactionSource source,
-  ) {
+    TransactionSource source, {
+    TextRange? composing,
+  }) {
     switch (source) {
       case TransactionSource.userEdit:
+        if (composing != null &&
+            (_composition != null || !composing.isCollapsed)) {
+          // Replacing a selection across blocks first merges the blocks.
+          // Keep that structural edit with the conversion, even if typing
+          // pauses long enough to seal an ordinary undo item.
+          if (!composing.isCollapsed &&
+              transaction.beforeSelection?.isSingle == false) {
+            finishComposition();
+            final item = HistoryItem()
+              ..addAll(transaction.operations)
+              ..beforeSelection = transaction.beforeSelection
+              ..afterSelection = transaction.afterSelection;
+            _composition = (item: item, update: null);
+
+            return null;
+          }
+          final op = transaction.operations.singleOrNull;
+          if (op is UpdateOperation &&
+              op.attributes.keys.singleOrNull == blockComponentDelta) {
+            return _recordComposition(transaction, op, composing);
+          }
+        }
+        finishComposition();
         return _recordUserEdit(transaction);
 
       case TransactionSource.undo:
@@ -131,6 +161,82 @@ class UndoManager {
       case TransactionSource.none:
         return null;
     }
+  }
+
+  // Each text input delta replaces the block's rich text. Keep only the
+  // first and last snapshots, even if the typing timer expires between them.
+  HistoryItem? _recordComposition(
+    Transaction transaction,
+    UpdateOperation update,
+    TextRange composing,
+  ) {
+    final previous = _composition?.update;
+    if (previous != null && !previous.path.equals(update.path)) {
+      finishComposition();
+      if (composing.isCollapsed) return _recordUserEdit(transaction);
+    }
+    final item = _composition?.item ??
+        (HistoryItem()..beforeSelection = transaction.beforeSelection);
+    item.afterSelection = transaction.afterSelection;
+    _composition = (
+      item: item,
+      update: UpdateOperation(
+        update.path,
+        update.attributes,
+        _composition?.update?.oldAttributes ?? update.oldAttributes,
+      ),
+    );
+
+    return composing.isCollapsed ? finishComposition() : null;
+  }
+
+  HistoryItem? _takeComposition() {
+    final pending = _composition;
+    _composition = null;
+    if (pending == null) return null;
+
+    // Cancellation must preserve the redo branch and the previous undo item.
+    final (item: item, update: update) = pending;
+    if (update != null &&
+        !const DeepCollectionEquality()
+            .equals(update.oldAttributes, update.attributes)) {
+      item.add(update);
+    }
+
+    return item.operations.isEmpty ? null : item;
+  }
+
+  /// Restore the actual blocks when the IME returns the original selection.
+  /// A cancellation must leave both history stacks untouched.
+  bool cancelBlockComposition({Position? caret}) {
+    final editor = state;
+    if (editor == null ||
+        _composition?.item.beforeSelection?.isSingle != false) {
+      return false;
+    }
+    final item = _takeComposition();
+    if (item == null) return false;
+    final transaction = item.toTransaction(editor);
+    if (caret != null) transaction.afterSelection = Selection.collapsed(caret);
+    editor.apply(
+      transaction,
+      options: const ApplyOptions(source: TransactionSource.none),
+    );
+
+    return true;
+  }
+
+  /// The IME can also unmark text or close without a final text delta.
+  HistoryItem? finishComposition() {
+    final item = _takeComposition();
+    if (item == null) return null;
+
+    if (undoStack.isNonEmpty) undoStack.last.seal();
+    redoStack.clear();
+    item.seal();
+    undoStack.push(item);
+
+    return item;
   }
 
   /// User edit: add to current unsealed undo item or create a new one.
@@ -211,6 +317,7 @@ class UndoManager {
     if (s == null) {
       return;
     }
+    finishComposition();
     final historyItem = undoStack.pop();
     if (historyItem == null) {
       return;
@@ -228,6 +335,7 @@ class UndoManager {
     if (s == null) {
       return;
     }
+    finishComposition();
     final historyItem = redoStack.pop();
     if (historyItem == null) {
       return;
