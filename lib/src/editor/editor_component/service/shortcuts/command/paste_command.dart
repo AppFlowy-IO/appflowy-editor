@@ -66,7 +66,7 @@ CommandShortcutEventHandler _pasteCommandHandler = (editorState) {
     }
 
     if (text != null && text.isNotEmpty) {
-      await editorState.pastePlainText(text);
+      await editorState.pasteClipboardText(text);
     }
   }();
 
@@ -81,6 +81,47 @@ RegExp _phoneRegex = RegExp(r'^\+?' // Optional '+' at start
     r'(?:[0-9][\s-.]?)+' // Sequence of digits with optional separators
     r'[0-9]$' // Ensure it ends with a digit
     );
+
+extension ClipboardTextPaste on EditorState {
+  /// Prefer structured Markdown when the input contains actual formatting.
+  /// Ordinary text retains the destination style and URL handling.
+  Future<void> pasteClipboardText(String text) async {
+    final cursor = selection?.normalized.start;
+    if (cursor == null || text.isEmpty) return;
+    final target = getNodeAtPath(cursor.path);
+    final input = text.replaceAll('\r\n', '\n');
+    if (target?.type == CodeBlockKeys.type) {
+      final range = await deleteSelectionIfNeeded();
+      if (range != null) {
+        await insertTextAtPosition(input, position: range.start);
+      }
+      return;
+    }
+
+    final document = markdownToDocument(input);
+    try {
+      final nodes = document.root.children.toList();
+      final hasBlocks =
+          nodes.any((node) => node.type != ParagraphBlockKeys.type);
+      final hasInlineStyles = nodes.any(
+        (node) =>
+            node.delta?.any((op) => op.attributes?.isNotEmpty ?? false) ??
+            false,
+      );
+      if (hasBlocks) {
+        await pasteBlockNodes(nodes);
+      } else if (!hasInlineStyles) {
+        await pastePlainText(input);
+      } else if (nodes.length == 1) {
+        await pasteSingleLineNode(nodes.single);
+      } else {
+        await pasteMultiLineNodes(nodes);
+      }
+    } finally {
+      document.dispose();
+    }
+  }
+}
 
 extension on EditorState {
   Future<bool> pasteHtml(String html) async {
@@ -123,12 +164,8 @@ extension on EditorState {
     }
 
     final nodes = plainText
+        .replaceAll('\r\n', '\n')
         .split('\n')
-        .map(
-          (paragraph) => paragraph
-            ..replaceAll(r'\r', '')
-            ..trimRight(),
-        )
         .map((paragraph) {
           final Delta delta = Delta();
           if (_hrefRegex.hasMatch(paragraph) ||

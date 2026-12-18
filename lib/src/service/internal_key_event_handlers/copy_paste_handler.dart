@@ -4,98 +4,9 @@ import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/widgets.dart';
 
 int _textLengthOfNode(Node node) => node.delta?.length ?? 0;
-RegExp _linkRegex = RegExp(
-  r'https?://(?:www\.)?[a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,}(?:/[^\s]*)?',
-);
-
-RegExp _phoneRegex = RegExp(r'^\+?' // Optional '+' at start
-    r'(?:[0-9][\s-.]?)+' // Sequence of digits with optional separators
-    r'[0-9]$' // Ensure it ends with a digit
-    );
-
-void _pasteSingleLine(
-  EditorState editorState,
-  Selection selection,
-  String line,
-) {
-  assert(selection.isCollapsed);
-
-  // handle link
-  final Attributes attributes = _linkRegex.hasMatch(line)
-      ? {
-          AppFlowyRichTextKeys.href: line,
-        }
-      : _phoneRegex.hasMatch(line)
-          ? {
-              AppFlowyRichTextKeys.href: line,
-            }
-          : {};
-
-  final node = editorState.getNodeAtPath(selection.end.path)!;
-  final transaction = editorState.transaction
-    ..insertText(node, selection.startIndex, line, attributes: attributes)
-    ..afterSelection = (Selection.collapsed(
-      Position(
-        path: selection.end.path,
-        offset: selection.startIndex + line.length,
-      ),
-    ));
-  editorState.apply(transaction);
-}
-
-void _pasteMarkdown(EditorState editorState, String markdown) {
-  final selection = editorState.selection;
-  if (selection == null) {
-    return;
-  }
-
-  final lines = markdown.split('\n');
-
-  if (lines.length == 1) {
-    _pasteSingleLine(editorState, selection, lines[0]);
-
-    return;
-  }
-
-  var path = selection.end.path.next;
-  final node = editorState.document.nodeAtPath(selection.end.path);
-  final delta = node?.delta;
-  if (delta != null && delta.toPlainText().isEmpty) {
-    path = selection.end.path;
-  }
-  final document = markdownToDocument(markdown);
-  final transaction = editorState.transaction;
-  var afterPath = path;
-  for (var i = 0; i < document.root.children.length - 1; i++) {
-    afterPath = afterPath.next;
-  }
-  final offset = document.root.children.lastOrNull?.delta?.length ?? 0;
-  transaction
-    ..insertNodes(path, document.root.children)
-    ..afterSelection =
-        Selection.collapsed(Position(path: afterPath, offset: offset));
-  editorState.apply(transaction);
-}
 
 void handlePastePlainText(EditorState editorState, String plainText) {
-  final selection = editorState.selection?.normalized;
-  if (selection == null) {
-    return;
-  }
-
-  final lines = plainText
-      .split("\n")
-      .map((e) => e.replaceAll(RegExp(r'\r'), ""))
-      .toList();
-
-  if (lines.isEmpty) {
-    return;
-  } else if (lines.length == 1) {
-    // single line
-    _pasteSingleLine(editorState, selection, lines.first);
-  } else {
-    _pasteMarkdown(editorState, plainText);
-  }
+  unawaited(editorState.pasteClipboardText(plainText));
 }
 
 void pasteHTML(EditorState editorState, String html) {
@@ -111,7 +22,8 @@ void pasteHTML(EditorState editorState, String html) {
       .children
       .where(
         (element) =>
-            element.type == CodeBlockKeys.type || element.delta?.isEmpty != true,
+            element.type == CodeBlockKeys.type ||
+            element.delta?.isEmpty != true,
       )
       .toList();
   if (htmlToNodes.isEmpty) {
@@ -158,35 +70,28 @@ void handleCopy(EditorState editorState) async {
   if (selection == null) {
     return;
   }
-  String text;
-  String html;
+  final current = editorState.getNodeAtPath(selection.start.path);
+  if (current == null) return;
+  final nodes = selection.isCollapsed
+      ? [current.copyWith()]
+      : editorState.getSelectedNodes(selection: selection);
+  if (nodes.isEmpty) return;
 
-  if (selection.isCollapsed) {
-    final node = editorState.getNodeAtPath(selection.end.path);
-    if (node == null) {
-      return;
-    }
-    text = node.delta?.toPlainText() ?? '';
-    html = documentToHTML(
-      Document(
-        root: pageNode(children: [node.copyWith()]),
-      ),
-    );
-  } else {
-    text = editorState.getTextInSelection(selection).join('\n');
-    final nodes = editorState.getSelectedNodes(selection: selection);
-    if (nodes.isEmpty) {
-      return;
-    }
-    html = documentToHTML(
-      Document(
-        root: pageNode(
-          children: nodes.map((node) => node.copyWith()),
-        ),
-      ),
-    );
-  }
-
+  // A fragment of a heading or list item should carry only inline styles.
+  final partial = selection.isSingle &&
+      !selection.isCollapsed &&
+      (selection.startIndex != 0 ||
+          selection.endIndex != current.delta?.length);
+  final document = Document(root: pageNode(children: nodes));
+  final html = documentToHTML(document);
+  final markdown = partial && nodes.first.delta != null
+      ? DeltaMarkdownEncoder().convert(nodes.first.delta!)
+      : documentToMarkdown(document);
+  document.dispose();
+  // The encoder terminates paragraphs and lists with a synthetic newline.
+  final text = !partial && markdown.endsWith('\n')
+      ? markdown.substring(0, markdown.length - 1)
+      : markdown;
   return AppFlowyClipboard.setData(
     text: text,
     html: html.isEmpty ? null : html,

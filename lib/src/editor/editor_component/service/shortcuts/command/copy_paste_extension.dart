@@ -128,7 +128,10 @@ extension EditorCopyPaste on EditorState {
   }
 
   /// Inserts code as a block, splitting any text around the insertion point.
-  Future<void> pasteCodeBlockNodes(List<Node> nodes) async {
+  Future<void> pasteCodeBlockNodes(List<Node> nodes) => pasteBlockNodes(nodes);
+
+  /// Preserve block boundaries and the text on either side of the selection.
+  Future<void> pasteBlockNodes(List<Node> nodes) async {
     final selection = await deleteSelectionIfNeeded();
     if (selection == null || nodes.isEmpty) return;
     final target = getNodeAtPath(selection.start.path);

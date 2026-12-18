@@ -79,8 +79,7 @@ Future<void> _testHandleCopy(WidgetTester tester, Document document) async {
     isControlPressed: Platform.isWindows || Platform.isLinux,
     isMetaPressed: Platform.isMacOS,
   );
-  final text =
-      editor.editorState.getTextInSelection(editor.selection).join('\n');
+  final text = documentToMarkdown(document).replaceFirst(RegExp(r'\n$'), '');
   handleCopy(editor.editorState);
   final clipBoardData = await AppFlowyClipboard.getData();
   //this will be null because html content is not testable

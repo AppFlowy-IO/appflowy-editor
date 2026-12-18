@@ -21,22 +21,6 @@ CommandShortcutEventHandler _copyCommandHandler = (editorState) {
     return KeyEventResult.ignored;
   }
 
-  // plain text.
-  final text = editorState.getTextInSelection(selection).join('\n');
-
-  // html
-  final nodes = editorState.getSelectedNodes(
-    selection: selection,
-  );
-  final document = Document.blank()..insert([0], nodes);
-  final html = documentToHTML(document);
-
-  () async {
-    await AppFlowyClipboard.setData(
-      text: text.isEmpty ? null : text,
-      html: html.isEmpty ? null : html,
-    );
-  }();
-
+  handleCopy(editorState);
   return KeyEventResult.handled;
 };

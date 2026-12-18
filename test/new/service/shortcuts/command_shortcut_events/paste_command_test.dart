@@ -32,7 +32,80 @@ void main() async {
     });
   });
 
+  tearDown(() => AppFlowyClipboard.mockSetData(null));
+
   group('Copy + paste', () {
+    testWidgets('paste Korean Markdown and copy it back', (tester) async {
+      final editor = tester.editor..addEmptyParagraph();
+      await editor.startTesting();
+      await editor.updateSelection(Selection.collapsed(Position(path: [0])));
+      AppFlowyClipboard.mockSetData(
+        const AppFlowyClipboardData(text: '### 심의 사항\r\n- **평가**\r\n- 승진'),
+      );
+      pasteCommand.execute(editor.editorState);
+      await tester.pumpAndSettle();
+      expect(editor.nodeAtPath([0])!.attributes[HeadingBlockKeys.level], 3);
+      expect(editor.nodeAtPath([1])!.type, BulletedListBlockKeys.type);
+      expect(editor.nodeAtPath([2])!.type, BulletedListBlockKeys.type);
+      await editor.updateSelection(
+        Selection(
+          start: Position(path: [0]),
+          end: Position(path: [2], offset: 2),
+        ),
+      );
+      copyCommand.execute(editor.editorState);
+      expect(AppFlowyClipboard.lastText, '### 심의 사항\n* **평가**\n* 승진');
+      await editor.dispose();
+    });
+
+    testWidgets('paste table between existing text', (tester) async {
+      final state = EditorState(document: markdownToDocument('앞뒤'));
+      addTearDown(state.dispose);
+      state.selection = Selection.single(path: [0], startOffset: 1);
+      await state.pasteClipboardText('| 일정 | 업무 |\n|---|---|\n| 월 | 평가 |');
+      expect(
+        state.document.root.children.map((node) => node.type),
+        ['paragraph', 'table', 'paragraph'],
+      );
+      expect(state.getNodeAtPath([0])!.delta!.toPlainText(), '앞');
+      expect(state.getNodeAtPath([2])!.delta!.toPlainText(), '뒤');
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('paste Markdown literally inside code', (tester) async {
+      final state = EditorState(document: markdownToDocument('```\nx\n```'));
+      addTearDown(state.dispose);
+      state.selection = Selection.single(path: [0], startOffset: 1);
+      await state.pasteClipboardText('### 제목\n- 항목');
+      expect(
+        state.document.root.children.single.delta!.toPlainText(),
+        'x### 제목\n- 항목',
+      );
+      await tester.pumpAndSettle();
+    });
+
+    for (final plain in [true, false]) {
+      testWidgets('single Markdown line, unformatted = $plain', (tester) async {
+        final editor = tester.editor..addEmptyParagraph();
+        await editor.startTesting();
+        await editor.updateSelection(Selection.collapsed(Position(path: [0])));
+        AppFlowyClipboard.mockSetData(
+          const AppFlowyClipboardData(text: '- 항목'),
+        );
+        final command =
+            plain ? pasteTextWithoutFormattingCommand : pasteCommand;
+        command.execute(editor.editorState);
+        await tester.pumpAndSettle();
+        final node = editor.nodeAtPath([0])!;
+        expect(
+          node.type,
+          plain ? ParagraphBlockKeys.type : BulletedListBlockKeys.type,
+        );
+        expect(node.delta!.toPlainText(), plain ? '- 항목' : '항목');
+        await editor.dispose();
+      });
+    }
+
     testWidgets(
       'Paste link',
       (tester) async {
@@ -452,7 +525,8 @@ Future<void> _testHandleCopyPaste(
 
   final clipBoardData = await AppFlowyClipboard.getData();
   handlePastePlainText(editor.editorState, clipBoardData.text!);
-  expect(editor.document.toJson(), plainTextJson);
+  await tester.pumpAndSettle();
+  expect(editor.document.toJson(), paragraphData);
 
   await editor.dispose();
 }
@@ -508,24 +582,6 @@ const secondParagraph = {
             {
               "insert": "rich-text editor",
               "attributes": {"italic": true},
-            }
-          ],
-        },
-      }
-    ],
-  },
-};
-const plainTextJson = {
-  "document": {
-    "type": "page",
-    "children": [
-      {
-        "type": "paragraph",
-        "data": {
-          "delta": [
-            {
-              "insert":
-                  "AppFlowy Editor is a highly customizable   rich-text editor",
             }
           ],
         },

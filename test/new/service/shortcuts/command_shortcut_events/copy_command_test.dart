@@ -73,7 +73,7 @@ Future<void> _testHandleCopy(
 }
 
 const copiedText =
-    "AppFlowy Editor is a highly customizable   rich-text editor";
+    "AppFlowy Editor is a **highly customizable**   _rich-text editor_";
 const paragraphdata = {
   "document": {
     "type": "page",
