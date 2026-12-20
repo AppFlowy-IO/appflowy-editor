@@ -316,6 +316,10 @@ class KeyboardServiceWidgetState extends State<KeyboardServiceWidget>
       // Range offsets are local to a block. A move to another block must
       // allow its editing value to reach the IME.
       textInputService.clearComposingTextRange();
+    } else if (editorState.selectionUpdateReason ==
+        SelectionUpdateReason.remote) {
+      textInputService
+          .rebaseComposition(_composingNode?.delta?.toPlainText() ?? '');
     }
   }
 

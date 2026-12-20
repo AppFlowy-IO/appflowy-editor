@@ -237,6 +237,52 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     composingTextRange = TextRange.empty;
   }
 
+  /// Remote snapshots replace whole blocks. Keep the IME on the same local
+  /// text, even when the host restores the caret in a separate notification.
+  void rebaseComposition(String text) {
+    final previous = currentTextEditingValue?.unformat();
+    if (previous == null || previous.text == text) {
+      return;
+    }
+
+    final range = previous.composing;
+    if (!previous.isComposingRangeValid || range.isCollapsed) {
+      clearComposingTextRange();
+
+      return;
+    }
+
+    // Track offsets in the original text. Insertions on either boundary
+    // belong to the collaborator. An edit inside the range invalidates it.
+    final before = Delta()..insert(previous.text);
+    final changes = before.diff(Delta()..insert(text));
+    var index = 0;
+    var shift = 0;
+    for (final change in changes) {
+      if (index >= range.end) break;
+      switch (change) {
+        case TextRetain():
+          index += change.length;
+        case TextInsert():
+          if (index > range.start) {
+            clearComposingTextRange();
+
+            return;
+          }
+          shift += change.length;
+        case TextDelete():
+          index += change.length;
+          if (index > range.start) {
+            clearComposingTextRange();
+
+            return;
+          }
+          shift -= change.length;
+      }
+    }
+    composingTextRange = range.shift(shift);
+  }
+
   /// Ignore a late confirmation of the query consumed by a menu command.
   void cancelComposingText() {
     if (composingTextRange?.isCollapsed == false) {

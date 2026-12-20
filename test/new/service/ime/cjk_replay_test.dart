@@ -15,6 +15,7 @@ void main() {
   }
 
   _compositionTests();
+  _remoteCompositionTests();
   _menuTests();
   _underlineTests();
   _wordCountTests();
@@ -22,6 +23,83 @@ void main() {
   _compositionTransitions();
   _menuTransitions();
   _insertionAndMenuBoundaries();
+}
+
+void _remoteCompositionTests() {
+  for (final commit in [true, false]) {
+    _replay(
+      commit ? 'remote-commit' : 'remote-cancel',
+      'Remote prefix before IME ${commit ? "commit" : "cancel"}',
+      'Only the local marked text can be replaced.',
+      (r) async {
+        await r.edit('明天开回', start: 2);
+        final state = r.editor.editorState;
+        final remote = state.transaction..insertText(r.node, 0, '乙云图｜');
+        await state.apply(remote, isRemote: true);
+        // The host restores the caret after applying the remote transaction.
+        state.selection = Selection.single(path: [0], startOffset: 8);
+        await r.tester.pumpAndSettle();
+        final sent = r.input.currentTextEditingValue!;
+        expect(sent.text, ' 乙云图｜明天开回');
+        expect(sent.composing, const TextRange(start: 7, end: 9));
+        expect(
+          r.keyboard.composingRangeFor(r.node),
+          const TextRange(start: 6, end: 8),
+        );
+        final next = sent.text.replaceRange(
+          sent.composing.start,
+          sent.composing.end,
+          commit ? '开会' : '',
+        );
+        await r.edit(next.substring(1));
+        expect(r.text, commit ? '乙云图｜明天开会' : '乙云图｜明天');
+        expect(r.marked, isFalse);
+      },
+      initial: '明天',
+      offset: 2,
+    );
+  }
+
+  _replay(
+    'remote-overlap',
+    'Remote deletion in the marked text',
+    'Stop marking the region when a remote edit changes its content.',
+    (r) async {
+      await r.edit('明日当協', start: 2);
+      final state = r.editor.editorState;
+      final remote = state.transaction..deleteText(r.node, 2, 1);
+      await state.apply(remote, isRemote: true);
+      state.selection = Selection.single(path: [0], startOffset: 3);
+      await r.tester.pumpAndSettle();
+      expect(r.keyboard.composingRangeFor(r.node), isNull);
+      expect(r.input.currentTextEditingValue!.composing, TextRange.empty);
+      expect(r.text, '明日協');
+    },
+    initial: '明日',
+    offset: 2,
+  );
+
+  _replay(
+    'remote-suffix',
+    'Remote insertion immediately after the marked text',
+    'The suffix stays outside the marked region.',
+    (r) async {
+      await r.edit('오늘회의', start: 2);
+      final state = r.editor.editorState;
+      await state.apply(
+        state.transaction..insertText(r.node, 4, '🧭'),
+        isRemote: true,
+      );
+      await r.tester.pumpAndSettle();
+      expect(r.input.currentTextEditingValue!.text, ' 오늘회의🧭');
+      expect(
+        r.input.currentTextEditingValue!.composing,
+        const TextRange(start: 3, end: 5),
+      );
+    },
+    initial: '오늘',
+    offset: 2,
+  );
 }
 
 void _insertionAndMenuBoundaries() {
