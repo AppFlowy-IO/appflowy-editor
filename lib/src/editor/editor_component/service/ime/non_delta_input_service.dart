@@ -263,6 +263,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
       switch (change) {
         case TextRetain():
           index += change.length;
+
         case TextInsert():
           if (index > range.start) {
             clearComposingTextRange();
@@ -270,6 +271,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
             return;
           }
           shift += change.length;
+
         case TextDelete():
           index += change.length;
           if (index > range.start) {
