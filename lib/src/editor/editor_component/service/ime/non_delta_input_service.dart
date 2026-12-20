@@ -30,6 +30,13 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   TextRange? _composingTextRange;
   String? _cancelledComposingText;
 
+  // Windows and Linux keep the original surrounding text until preedit
+  // ends. Remember their value only while it differs from the editor.
+  TextEditingValue? _platformComposition;
+
+  bool get _platformOwnsComposition =>
+      attached && (PlatformExtension.isWindows || PlatformExtension.isLinux);
+
   @override
   TextRange? get composingTextRange => _composingTextRange;
 
@@ -119,9 +126,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     final composing = composingTextRange;
     final isComposing =
         composing != null && composing.isValid && !composing.isCollapsed;
-    if (isComposing &&
-        (PlatformExtension.isWindows || PlatformExtension.isLinux) &&
-        (_textInputConnection?.attached ?? false)) {
+    if (isComposing && _platformOwnsComposition) {
       AppFlowyEditorLog.input.debug(
         'skip attaching the text editing value during a composition',
       );
@@ -142,6 +147,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     }
 
     Debounce.cancel(debounceKey);
+    _platformComposition = null;
 
     _textInputConnection!
       ..setEditingState(formattedValue)
@@ -161,6 +167,25 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
     final cancelledText = _cancelledComposingText;
     _cancelledComposingText = null;
     final current = currentTextEditingValue;
+    final platform = _platformComposition;
+    if (platform != null && current != null) {
+      final rebased = _applyPlatformComposition(platform, current, value);
+      if (rebased == null) {
+        // The IME changed text outside its marked range. Request a fresh
+        // edit against the document instead of replacing a peer's text.
+        _platformComposition = null;
+        _textInputConnection?.setEditingState(current);
+
+        return;
+      }
+      if (rebased.composing.isCollapsed) {
+        _platformComposition = null;
+        _textInputConnection?.setEditingState(rebased);
+      } else {
+        _platformComposition = value;
+      }
+      value = rebased;
+    }
     if (value.text == cancelledText &&
         value.composing.isCollapsed &&
         current != null &&
@@ -202,6 +227,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
         if (!willApply && identical(currentTextEditingValue, value)) {
           currentTextEditingValue = oldValue;
           if (oldValue != null) {
+            _platformComposition = null;
             _textInputConnection?.setEditingState(oldValue);
           }
         }
@@ -219,6 +245,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
   void _resetConnection() {
     Debounce.cancel(debounceKey);
     _textInputConnection = null;
+    _platformComposition = null;
     _cancelledComposingText = null;
     currentTextEditingValue = null;
     composingTextRange = null;
@@ -234,6 +261,7 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
 
   @override
   void clearComposingTextRange() {
+    _platformComposition = null;
     composingTextRange = TextRange.empty;
   }
 
@@ -282,7 +310,53 @@ class NonDeltaTextInputService extends TextInputService with TextInputClient {
           shift -= change.length;
       }
     }
-    composingTextRange = range.shift(shift);
+    final moved = range.shift(shift);
+    if (_platformOwnsComposition) {
+      _platformComposition ??= currentTextEditingValue;
+      currentTextEditingValue = previous
+          .copyWith(
+            text: text,
+            composing: moved,
+            selection: previous.selection.shift(shift),
+          )
+          .format();
+    }
+    composingTextRange = moved;
+  }
+
+  // Take only the candidate from the native buffer. The editor owns the
+  // surrounding text, including any subsequent remote changes on either side.
+  TextEditingValue? _applyPlatformComposition(
+    TextEditingValue platform,
+    TextEditingValue editor,
+    TextEditingValue next,
+  ) {
+    if (!platform.isComposingRangeValid ||
+        !editor.isComposingRangeValid ||
+        (!next.composing.isCollapsed && !next.isComposingRangeValid)) {
+      return null;
+    }
+    final mark = platform.composing;
+    final prefix = mark.textBefore(platform.text);
+    final suffix = mark.textAfter(platform.text);
+    final end = next.text.length - suffix.length;
+    if (end < mark.start ||
+        !next.text.startsWith(prefix) ||
+        !next.text.endsWith(suffix)) {
+      return null;
+    }
+    final target = editor.composing;
+    final shift = target.start - mark.start;
+
+    return next.copyWith(
+      text: editor.text.replaceRange(
+        target.start,
+        target.end,
+        next.text.substring(mark.start, end),
+      ),
+      composing: next.composing.shift(shift),
+      selection: next.selection.shift(shift),
+    );
   }
 
   /// Ignore a late confirmation of the query consumed by a menu command.
