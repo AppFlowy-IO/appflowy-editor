@@ -2,7 +2,7 @@ import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() async {
-  group('ordered list decoder', () {
+  group('todo list decoder', () {
     final parser = DocumentMarkdownDecoder(
       markdownElementParsers: [
         const MarkdownTodoListParserV2(),
@@ -27,6 +27,33 @@ void main() async {
           },
         });
       }
+    });
+
+    test('preserve labels, formatting and nested tasks in a loose list', () {
+      final result = parser.convert('''
+- [x] **Review** the draft
+    - [ ] Check links
+
+- [ ] Send feedback
+''');
+      final tasks = result.root.children;
+      expect(tasks, hasLength(2));
+      expect(tasks.first.attributes[TodoListBlockKeys.checked], isTrue);
+      expect(tasks.first.delta!.toJson(), [
+        {
+          'insert': 'Review',
+          'attributes': {BuiltInAttributeKey.bold: true},
+        },
+        {'insert': ' the draft'},
+      ]);
+      expect(
+        tasks.first.children.single.toJson(),
+        todoListNode(checked: false, text: 'Check links').toJson(),
+      );
+      expect(
+        tasks.last.toJson(),
+        todoListNode(checked: false, text: 'Send feedback').toJson(),
+      );
     });
 
     test('convert todo list with nested list', () {

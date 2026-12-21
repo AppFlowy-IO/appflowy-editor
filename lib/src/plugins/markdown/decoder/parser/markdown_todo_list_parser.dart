@@ -20,40 +20,33 @@ class MarkdownTodoListParserV2 extends CustomMarkdownParser {
       return [];
     }
 
-    final ec = element.children;
-    if (ec == null || ec.isEmpty) {
+    final children = element.children;
+    if (children == null || children.isEmpty) {
       return [];
     }
 
-    // for the task list item, the first two children are the input and the label
-    // the rest are its children
-    final checked = (ec[0] as md.Element).attributes['checked'] == 'true';
-    md.Element? last;
-    // if the last child is not a list or paragraph, ignore it
-    if (ec.last is md.Element) {
-      final lastElement = ec.last as md.Element;
-      if (lastElement.tag == 'ul' || lastElement.tag == 'ol') {
-        last = lastElement;
-      }
+    // In loose lists, Markdown wraps the checkbox and label in a paragraph.
+    // Unwrap only that paragraph so nested lists remain siblings of the label.
+    final first = children.first;
+    final content = first is md.Element && first.tag == 'p'
+        ? [...?first.children, ...children.skip(1)]
+        : children;
+    final checkbox = content.firstOrNull;
+    if (checkbox is! md.Element || checkbox.tag != 'input') {
+      return [];
     }
 
-    final deltaDecoder = DeltaMarkdownDecoder();
+    final last = content.last;
+    final hasNestedList =
+        last is md.Element && (last.tag == 'ul' || last.tag == 'ol');
 
     return [
       todoListNode(
-        checked: checked,
-        delta: deltaDecoder.convertNodes(
-          element.children?.sublist(
-            1,
-            ec.length - (last != null ? 1 : 0),
-          ),
+        checked: checkbox.attributes['checked'] == 'true',
+        delta: DeltaMarkdownDecoder().convertNodes(
+          content.sublist(1, hasNestedList ? content.length - 1 : null),
         ),
-        children: last == null
-            ? null
-            : parseElementChildren(
-                [last],
-                parsers,
-              ),
+        children: hasNestedList ? parseElementChildren([last], parsers) : null,
       ),
     ];
   }
