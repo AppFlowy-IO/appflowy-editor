@@ -8,6 +8,7 @@ import 'package:appflowy_editor/src/render/selection/mobile_basic_handle.dart';
 import 'package:appflowy_editor/src/render/selection/mobile_collapsed_handle.dart';
 import 'package:appflowy_editor/src/render/selection/mobile_selection_handle.dart';
 import 'package:appflowy_editor/src/service/selection/mobile_selection_gesture.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Overlay, OverlayEntry;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -158,7 +159,7 @@ class _MobileSelectionServiceWidgetState
       ],
     );
 
-    return PlatformExtension.isIOS
+    return defaultTargetPlatform == TargetPlatform.iOS
         ? MobileSelectionGestureDetector(
             onTapUp: _onTapUpIOS,
             onDoubleTapUp: _onDoubleTapUp,
@@ -750,6 +751,12 @@ class _MobileSelectionServiceWidgetState
 
   void _onLongPressStartIOS(LongPressStartDetails details) {
     final offset = details.globalPosition;
+    // A press on selected text should leave it available to the toolbar.
+    // Only a press outside the selection starts a magnified cursor drag.
+    if (_isClickOnSelectionArea(offset)) {
+      return;
+    }
+
     _panStartOffset = offset;
     _panStartScrollDy = editorState.service.scrollService?.dy;
     dragMode = MobileSelectionDragMode.cursor;

@@ -1,6 +1,7 @@
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:appflowy_editor/src/editor/editor_component/service/scroll/auto_scroller.dart';
 import 'package:appflowy_editor/src/editor/editor_component/service/selection/mobile_selection_service.dart';
+import 'package:appflowy_editor/src/render/selection/mobile_basic_handle.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -104,7 +105,10 @@ void main() {
     late EditorState editorState;
     late _RecordingScrollServiceState scrollService;
 
-    Future<void> buildEditor(WidgetTester tester) async {
+    Future<void> buildEditor(
+      WidgetTester tester, {
+      Widget child = const SizedBox.shrink(),
+    }) async {
       final document = Document.blank()
         ..insert([0], [paragraphNode(text: 'Hello World!')]);
       editorState = EditorState(document: document);
@@ -124,7 +128,7 @@ void main() {
               key: editorState.service.scrollServiceKey,
               child: MobileSelectionServiceWidget(
                 key: editorState.service.selectionServiceKey,
-                child: const SizedBox.shrink(),
+                child: child,
               ),
             ),
           ),
@@ -136,6 +140,38 @@ void main() {
         find.byType(_RecordingScrollService),
       );
     }
+
+    testWidgets(
+      'dragging the Android end handle scrolls until the pointer lifts',
+      (tester) async {
+        await buildEditor(
+          tester,
+          child: const Center(
+            child: SizedBox.square(
+              dimension: 48,
+              child: DragHandle(
+                handleHeight: 20,
+                handleType: HandleType.right,
+              ),
+            ),
+          ),
+        );
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(DragHandle)),
+        );
+        await gesture.moveBy(const Offset(0, 32));
+        await tester.pump();
+        await gesture.moveBy(const Offset(0, 120));
+        await tester.pump();
+
+        expect(scrollService.autoScrollOffsets, isNotEmpty);
+        final stops = scrollService.stopAutoScrollCount;
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(scrollService.stopAutoScrollCount, greaterThan(stops));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
 
     testWidgets(
       'the auto scroll is anchored on the pointer, not on the selection',
