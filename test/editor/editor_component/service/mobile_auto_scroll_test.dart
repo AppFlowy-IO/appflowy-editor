@@ -362,7 +362,7 @@ void main() {
     );
 
     testWidgets(
-      'the drag mode is kept in the extra info when the drag ends',
+      'the drag end is marked in the extra info when the drag ends',
       (tester) async {
         await buildEditor(tester);
 
@@ -391,6 +391,13 @@ void main() {
 
         expect(
           isMobileSelectionDragging(editorState.selectionExtraInfo),
+          isFalse,
+          reason: 'the drag mode must be cleared when the drag ends, otherwise '
+              'the floating toolbar treats the selection as still being '
+              'dragged and never shows up again',
+        );
+        expect(
+          isMobileSelectionDragEnding(editorState.selectionExtraInfo),
           isTrue,
           reason: 'the tail of a drag must be recognizable, otherwise the '
               'selection would be scrolled into a comfortable position right '
@@ -398,6 +405,19 @@ void main() {
         );
       },
     );
+  });
+
+  group('isMobileSelectionDragEnding', () {
+    test('is false when the drag end flag is absent or false', () {
+      expect(isMobileSelectionDragEnding(null), isFalse);
+      expect(isMobileSelectionDragEnding({}), isFalse);
+      expect(
+          isMobileSelectionDragEnding({selectionDragEndKey: false}), isFalse);
+    });
+
+    test('is true when the drag ends', () {
+      expect(isMobileSelectionDragEnding({selectionDragEndKey: true}), isTrue);
+    });
   });
 
   group('isMobileSelectionDragging', () {
