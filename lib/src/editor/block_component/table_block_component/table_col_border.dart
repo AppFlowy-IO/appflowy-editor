@@ -72,7 +72,8 @@ class _TableColBorderState extends State<TableColBorder> {
           key: _borderKey,
           width: widget.tableNode.config.borderWidth,
           height: context.select(
-            (Node n) => n.attributes[TableBlockKeys.colsHeight],
+            (Node n) =>
+                (n.attributes[TableBlockKeys.colsHeight] as num?)?.toDouble(),
           ),
           color: _borderHovering || _borderDragging
               ? widget.borderHoverColor
@@ -86,7 +87,8 @@ class _TableColBorderState extends State<TableColBorder> {
     return Container(
       width: widget.tableNode.config.borderWidth,
       height: context.select(
-        (Node n) => n.attributes[TableBlockKeys.colsHeight],
+        (Node n) =>
+            (n.attributes[TableBlockKeys.colsHeight] as num?)?.toDouble(),
       ),
       color: widget.borderColor,
     );
