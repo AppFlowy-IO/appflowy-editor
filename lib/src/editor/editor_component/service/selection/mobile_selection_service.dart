@@ -33,20 +33,28 @@ enum MobileSelectionHandlerType {
 
 // the value type is MobileSelectionDragMode
 const String selectionDragModeKey = 'selection_drag_mode';
+
+// the value type is bool, true when the selection update is the tail of a drag
+const String selectionDragEndKey = 'selection_drag_end';
 bool disableIOSSelectWordEdgeOnTap = false;
 bool disableMagnifier = false;
 
 /// Whether a selection handle is currently being dragged on mobile.
-///
-/// The drag mode is read from [EditorState.selectionExtraInfo], which is
-/// replaced on every selection update. The drag mode is kept in the extra
-/// info when the drag ends, so that the code which reacts to the selection
-/// update is able to tell that it is the tail of a drag.
 bool isMobileSelectionDragging(Map? selectionExtraInfo) {
   final dynamic dragMode = selectionExtraInfo?[selectionDragModeKey];
 
   return dragMode != null &&
       dragMode.toString() != 'MobileSelectionDragMode.none';
+}
+
+/// Whether the selection update is the tail of a drag gesture on mobile.
+///
+/// The drag mode is cleared when the drag ends so the floating toolbar is able
+/// to show again. This flag lets the scroll service still recognize the tail
+/// of a drag and skip revealing the selection into a comfortable position
+/// right after the user releases the handle.
+bool isMobileSelectionDragEnding(Map? selectionExtraInfo) {
+  return selectionExtraInfo?[selectionDragEndKey] == true;
 }
 
 class MobileSelectionServiceWidget extends StatefulWidget {
@@ -55,6 +63,7 @@ class MobileSelectionServiceWidget extends StatefulWidget {
     this.cursorColor = const Color(0xFF00BCF0),
     this.selectionColor = const Color.fromARGB(53, 111, 201, 231),
     this.showMagnifier = true,
+    this.showSelectionHandles = true,
     this.magnifierSize = const Size(72, 48),
     required this.child,
   });
@@ -67,6 +76,11 @@ class MobileSelectionServiceWidget extends StatefulWidget {
   ///
   /// only works on iOS or Android.
   final bool showMagnifier;
+
+  /// Show the selection handles or not.
+  ///
+  /// only works on iOS or Android.
+  final bool showSelectionHandles;
 
   final Size magnifierSize;
 
@@ -152,9 +166,11 @@ class _MobileSelectionServiceWidgetState
         if (widget.showMagnifier) _buildMagnifier(),
 
         // the handles for expanding the selection area.
-        _buildLeftHandle(),
-        _buildRightHandle(),
-        _buildCollapsedHandle(),
+        if (widget.showSelectionHandles) ...[
+          _buildLeftHandle(),
+          _buildRightHandle(),
+          _buildCollapsedHandle(),
+        ],
       ],
     );
 
@@ -669,11 +685,11 @@ class _MobileSelectionServiceWidgetState
       reason: SelectionUpdateReason.uiEvent,
       extraInfo: {
         selectionExtraInfoDoNotAttachTextService: false,
-        // The drag mode is kept in the extra info so that the scroll service
-        // knows that this update is the tail of a drag. Otherwise it would
-        // scroll the selection into a comfortable position right after the
-        // user released the handle.
-        selectionDragModeKey: dragMode,
+        // The drag mode is cleared so the floating toolbar can show again.
+        // The drag end flag lets the scroll service know this update is the
+        // tail of a drag and must not reveal the selection into a comfortable
+        // position right after the user released the handle.
+        selectionDragEndKey: true,
       },
     );
     dragMode = MobileSelectionDragMode.none;
@@ -797,11 +813,7 @@ class _MobileSelectionServiceWidgetState
       customSelectionType: SelectionType.inline,
       extraInfo: {
         selectionExtraInfoDoNotAttachTextService: false,
-        // The drag mode is kept in the extra info so that the scroll service
-        // knows that this update is the tail of a drag. Otherwise it would
-        // scroll the selection into a comfortable position right after the
-        // user released the handle.
-        selectionDragModeKey: dragMode,
+        selectionDragEndKey: true,
       },
     );
     dragMode = MobileSelectionDragMode.none;
@@ -923,11 +935,7 @@ class _MobileSelectionServiceWidgetState
       reason: SelectionUpdateReason.uiEvent,
       extraInfo: {
         selectionExtraInfoDoNotAttachTextService: false,
-        // The drag mode is kept in the extra info so that the scroll service
-        // knows that this update is the tail of a drag. Otherwise it would
-        // scroll the selection into a comfortable position right after the
-        // user released the handle.
-        selectionDragModeKey: dragMode,
+        selectionDragEndKey: true,
       },
     );
     dragMode = MobileSelectionDragMode.none;
@@ -989,11 +997,7 @@ class _MobileSelectionServiceWidgetState
       extraInfo: {
         selectionExtraInfoDoNotAttachTextService: false,
         selectionExtraInfoDisableFloatingToolbar: true,
-        // The drag mode is kept in the extra info so that the scroll service
-        // knows that this update is the tail of a drag. Otherwise it would
-        // scroll the selection into a comfortable position right after the
-        // user released the handle.
-        selectionDragModeKey: dragMode,
+        selectionDragEndKey: true,
       },
     );
     dragMode = MobileSelectionDragMode.none;

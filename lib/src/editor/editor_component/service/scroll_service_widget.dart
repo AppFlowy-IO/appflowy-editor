@@ -147,7 +147,8 @@ class _ScrollServiceWidgetState extends State<ScrollServiceWidget>
 
     // Selection services own scrolling while a pointer or handle is dragged.
     final isDragging = PlatformExtension.isMobile
-        ? isMobileSelectionDragging(editorState.selectionExtraInfo)
+        ? isMobileSelectionDragging(editorState.selectionExtraInfo) ||
+            isMobileSelectionDragEnding(editorState.selectionExtraInfo)
         : editorState.autoScroller?.scrolling ?? false;
     if (isDragging) {
       return;
